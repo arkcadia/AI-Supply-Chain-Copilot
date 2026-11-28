@@ -10,15 +10,18 @@ jobs:
   quality-and-evals:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      MLFLOW_DISABLE_AGENT_HINT: "1"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Set up Python 3.12
         run: uv python install 3.12
@@ -35,14 +38,7 @@ jobs:
       - name: ML Pipeline Smoke Test (ROC-AUC > 0.78)
         run: |
           uv run python -m src.ml.train --seed 42 --model-dir /tmp/ci_models
-          uv run python -c "
-          import json
-          from pathlib import Path
-          meta = json.loads(Path('/tmp/ci_models/model_metadata.json').read_text())
-          auc = meta['metrics']['roc_auc']
-          print(f'CI ML Smoke Test ROC-AUC={auc:.4f}')
-          assert auc > 0.78, f'ROC-AUC {auc} dropped below 0.78 threshold'
-          "
+          uv run python -c "import json, pathlib; meta = json.loads(pathlib.Path('/tmp/ci_models/model_metadata.json').read_text()); auc = meta['metrics']['roc_auc']; print(f'CI ML Smoke Test ROC-AUC={auc:.4f}'); assert auc > 0.78, f'ROC-AUC {auc} below 0.78'"
 
       - name: Run Non-Regression Benchmark (Mock Mode)
         run: uv run python -m evals.run_benchmark --mode mock --report-path /tmp/ci_eval_report.md
