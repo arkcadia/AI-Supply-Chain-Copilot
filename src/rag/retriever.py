@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.engine import Engine
 
 from src.core.db import get_readonly_engine
@@ -38,22 +38,22 @@ def search_documents(
     active_engine = engine or get_readonly_engine()
 
     if active_engine.dialect.name == "postgresql":
-        distance_expr = document_chunks_table.c.embedding.cosine_distance(query_vec).label(
-            "cosine_distance"
-        )
-        stmt = (
-            select(
-                document_chunks_table.c.source_file,
-                document_chunks_table.c.title,
-                document_chunks_table.c.chunk_index,
-                document_chunks_table.c.content,
-                distance_expr,
-            )
-            .order_by(distance_expr.asc())
-            .limit(top_k)
+        vec_literal = "[" + ",".join(f"{float(v):.8f}" for v in query_vec) + "]"
+        pg_stmt = text(
+            """
+            SELECT
+                source_file,
+                title,
+                chunk_index,
+                content,
+                (embedding <=> CAST(:qvec AS vector)) AS cosine_distance
+            FROM document_chunks
+            ORDER BY embedding <=> CAST(:qvec AS vector) ASC
+            LIMIT :top_k
+            """
         )
         with active_engine.connect() as conn:
-            rows = conn.execute(stmt).mappings().all()
+            rows = conn.execute(pg_stmt, {"qvec": vec_literal, "top_k": top_k}).mappings().all()
 
         return [
             RetrievedChunk(
