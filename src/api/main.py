@@ -1,7 +1,8 @@
-"""FastAPI application factory and core health endpoint."""
+"""FastAPI application factory, health check, and versioned API routers."""
 
 from fastapi import FastAPI
 
+from src.api.routes.predict import router as predict_router
 from src.api.schemas import HealthResponse
 from src.core.config import Settings, get_settings
 from src.core.db import check_database_health
@@ -21,6 +22,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "FastMCP guardrailed tools, LangGraph orchestration, and pgvector RAG."
         ),
     )
+
+    app.include_router(predict_router)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health(check_db: bool = False) -> HealthResponse:

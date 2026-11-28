@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     sql_default_limit: int = Field(default=50, ge=1, le=500)
 
     # MLflow & local artifacts
-    mlflow_tracking_uri: str = "file:./mlruns"
+    mlflow_tracking_uri: str = "sqlite:///mlflow.db"
     mlflow_experiment_name: str = "supply-chain-delay-risk"
     mlflow_model_name: str = "shipment-delay-xgboost"
     model_artifact_dir: Path = Path("./models")
