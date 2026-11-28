@@ -1,0 +1,46 @@
+.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui clean
+
+UV ?= uv
+
+install:
+	$(UV) sync --extra dev
+
+lint:
+	$(UV) run ruff check .
+
+format:
+	$(UV) run ruff format .
+
+test:
+	$(UV) run pytest -q
+
+up:
+	docker compose up --build -d
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs -f --tail=100
+
+seed:
+	$(UV) run python -m data.generator --seed 42 --load-db
+	$(UV) run python -m src.rag.ingest
+
+train:
+	$(UV) run python -m src.ml.train
+
+eval:
+	$(UV) run python -m evals.run_benchmark --mode mock
+
+run-mcp:
+	$(UV) run python -m src.mcp_server.server
+
+run-api:
+	$(UV) run uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
+
+run-ui:
+	$(UV) run streamlit run ui/app.py --server.port 8501
+
+clean:
+	rm -rf .pytest_cache .ruff_cache mlruns mlartifacts models/*.joblib models/*.json

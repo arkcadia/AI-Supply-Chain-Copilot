@@ -1,0 +1,43 @@
+"""FastAPI application factory and core health endpoint."""
+
+from fastapi import FastAPI
+
+from src.api.schemas import HealthResponse
+from src.core.config import Settings, get_settings
+from src.core.db import check_database_health
+from src.core.logging import configure_logging
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Create and configure the FastAPI gateway application."""
+    cfg = settings or get_settings()
+    configure_logging(cfg.log_level)
+
+    app = FastAPI(
+        title=cfg.app_name,
+        version=cfg.app_version,
+        description=(
+            "Portfolio-grade AI Supply Chain Copilot combining XGBoost+SHAP, "
+            "FastMCP guardrailed tools, LangGraph orchestration, and pgvector RAG."
+        ),
+    )
+
+    @app.get("/health", response_model=HealthResponse, tags=["system"])
+    def health(check_db: bool = False) -> HealthResponse:
+        """Liveness and optional dependency health check."""
+        db_ok = check_database_health(cfg) if check_db else False
+        active_model = cfg.ollama_model if cfg.llm_provider == "ollama" else cfg.openai_model
+        return HealthResponse(
+            status="ok",
+            service=cfg.app_name,
+            version=cfg.app_version,
+            environment=cfg.app_env,
+            llm_provider=cfg.llm_provider,
+            llm_model=active_model,
+            database_connected=db_ok,
+        )
+
+    return app
+
+
+app = create_app()

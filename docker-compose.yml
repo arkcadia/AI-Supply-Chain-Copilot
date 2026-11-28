@@ -1,0 +1,135 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sc-copilot-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-supply_chain}
+      POSTGRES_USER: ${POSTGRES_USER:-copilot_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot_admin_dev}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-copilot_admin} -d ${POSTGRES_DB:-supply_chain}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-copilot-mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sc-copilot-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  mcp_server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-copilot-mcp
+    command: ["python", "-m", "src.mcp_server.server"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-supply_chain}
+      POSTGRES_USER: ${POSTGRES_USER:-copilot_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot_admin_dev}
+      READONLY_DB_USER: ${READONLY_DB_USER:-readonly_user}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-readonly_dev_pass}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_ARTIFACT_DIR: /app/models
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8001
+      MCP_TRANSPORT: sse
+    ports:
+      - "8001:8001"
+    volumes:
+      - model_artifacts:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-copilot-api
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-supply_chain}
+      POSTGRES_USER: ${POSTGRES_USER:-copilot_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot_admin_dev}
+      READONLY_DB_USER: ${READONLY_DB_USER:-readonly_user}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-readonly_dev_pass}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_ARTIFACT_DIR: /app/models
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OPENAI_API_BASE: ${OPENAI_API_BASE:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      MCP_SERVER_URL: http://mcp_server:8001/sse
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+    ports:
+      - "8000:8000"
+    volumes:
+      - model_artifacts:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+      mcp_server:
+        condition: service_started
+      ollama:
+        condition: service_started
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-copilot-ui
+    command: ["streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      API_BASE_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  mlflow_data:
+  ollama_data:
+  model_artifacts:
