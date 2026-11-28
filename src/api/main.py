@@ -2,7 +2,9 @@
 
 from fastapi import FastAPI
 
+from src.api.routes.chat import router as chat_router
 from src.api.routes.predict import router as predict_router
+from src.api.routes.simulate import router as simulate_router
 from src.api.schemas import HealthResponse
 from src.core.config import Settings, get_settings
 from src.core.db import check_database_health
@@ -24,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(predict_router)
+    app.include_router(chat_router)
+    app.include_router(simulate_router)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health(check_db: bool = False) -> HealthResponse:
