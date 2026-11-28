@@ -1,2 +1,93 @@
--- Initialized in Milestone 0; full relational + pgvector schema and readonly_user role added in Milestone 1.
-SELECT 1;
+-- =============================================================================
+-- AI Supply Chain Copilot — PostgreSQL 16 + pgvector Schema & Role Isolation
+-- =============================================================================
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- 1. Suppliers
+CREATE TABLE IF NOT EXISTS suppliers (
+    supplier_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    country TEXT NOT NULL,
+    reliability_score DOUBLE PRECISION NOT NULL CHECK (reliability_score >= 0.0 AND reliability_score <= 1.0),
+    avg_lead_time_days DOUBLE PRECISION NOT NULL CHECK (avg_lead_time_days > 0.0),
+    tier TEXT NOT NULL CHECK (tier IN ('Tier-1', 'Tier-2', 'Tier-3'))
+);
+
+-- 2. Carriers
+CREATE TABLE IF NOT EXISTS carriers (
+    carrier_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    mode TEXT NOT NULL CHECK (mode IN ('Air', 'Sea', 'Road', 'Rail')),
+    base_cost_per_kg DOUBLE PRECISION NOT NULL CHECK (base_cost_per_kg > 0.0),
+    on_time_rate DOUBLE PRECISION NOT NULL CHECK (on_time_rate >= 0.0 AND on_time_rate <= 1.0)
+);
+
+-- 3. Warehouses
+CREATE TABLE IF NOT EXISTS warehouses (
+    warehouse_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    region TEXT NOT NULL,
+    capacity_utilization_pct DOUBLE PRECISION NOT NULL CHECK (capacity_utilization_pct >= 0.0 AND capacity_utilization_pct <= 100.0)
+);
+
+-- 4. Shipments
+CREATE TABLE IF NOT EXISTS shipments (
+    shipment_id TEXT PRIMARY KEY,
+    supplier_id TEXT NOT NULL REFERENCES suppliers(supplier_id),
+    carrier_id TEXT NOT NULL REFERENCES carriers(carrier_id),
+    warehouse_id TEXT NOT NULL REFERENCES warehouses(warehouse_id),
+    order_date DATE NOT NULL,
+    promised_delivery_date DATE NOT NULL,
+    actual_delivery_date DATE NOT NULL,
+    weight_kg DOUBLE PRECISION NOT NULL CHECK (weight_kg > 0.0),
+    shipping_cost_usd DOUBLE PRECISION NOT NULL CHECK (shipping_cost_usd > 0.0),
+    distance_km DOUBLE PRECISION NOT NULL CHECK (distance_km > 0.0),
+    weather_risk_index DOUBLE PRECISION NOT NULL CHECK (weather_risk_index >= 0.0 AND weather_risk_index <= 1.0),
+    port_congestion_index DOUBLE PRECISION NOT NULL CHECK (port_congestion_index >= 0.0 AND port_congestion_index <= 1.0),
+    is_delayed BOOLEAN NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_shipments_supplier ON shipments(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_carrier ON shipments(carrier_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_warehouse ON shipments(warehouse_id);
+CREATE INDEX IF NOT EXISTS idx_shipments_is_delayed ON shipments(is_delayed);
+CREATE INDEX IF NOT EXISTS idx_shipments_order_date ON shipments(order_date);
+
+-- 5. RAG Document Chunks (384-dim all-MiniLM-L6-v2 embeddings)
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id SERIAL PRIMARY KEY,
+    source_file TEXT NOT NULL,
+    title TEXT NOT NULL,
+    chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+    content TEXT NOT NULL,
+    embedding vector(384) NOT NULL,
+    UNIQUE (source_file, chunk_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_file);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding_hnsw
+    ON document_chunks USING hnsw (embedding vector_cosine_ops);
+
+-- =============================================================================
+-- Dedicated Read-Only SQL Role (Layer 2 Guardrail for Text-to-SQL MCP Tool)
+-- =============================================================================
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'readonly_user') THEN
+        CREATE ROLE readonly_user LOGIN PASSWORD 'readonly_dev_pass';
+    END IF;
+END
+$$;
+
+REVOKE ALL ON SCHEMA public FROM readonly_user;
+GRANT USAGE ON SCHEMA public TO readonly_user;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM readonly_user;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO readonly_user;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+    GRANT SELECT ON TABLES TO readonly_user;
+
+ALTER ROLE readonly_user SET default_transaction_read_only = on;
+ALTER ROLE readonly_user SET statement_timeout = '5000ms';

@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -10,13 +10,24 @@ from src.core.config import Settings, get_settings
 
 
 def build_engine(url: str, *, readonly: bool = False, statement_timeout_ms: int = 5000) -> Engine:
-    """Create a SQLAlchemy engine, enforcing PostgreSQL statement_timeout when read-only."""
+    """Create a SQLAlchemy engine enforcing DB-level read-only isolation when readonly=True."""
     connect_args: dict[str, object] = {}
     if readonly and url.startswith("postgresql"):
         connect_args["options"] = (
             f"-c default_transaction_read_only=on -c statement_timeout={statement_timeout_ms}"
         )
-    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
+
+    engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args)
+
+    if readonly and url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def _enforce_sqlite_readonly(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA query_only = ON")
+            cursor.close()
+
+    return engine
 
 
 @lru_cache(maxsize=1)
