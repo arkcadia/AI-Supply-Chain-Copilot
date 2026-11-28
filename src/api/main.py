@@ -20,7 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=cfg.app_name,
         version=cfg.app_version,
         description=(
-            "Portfolio-grade AI Supply Chain Copilot combining XGBoost+SHAP, "
+            "Local-first AI Supply Chain Copilot combining XGBoost+SHAP, "
             "FastMCP guardrailed tools, LangGraph orchestration, and pgvector RAG."
         ),
     )

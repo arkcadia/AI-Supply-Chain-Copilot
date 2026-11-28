@@ -1,12 +1,12 @@
 # AI Supply Chain Copilot
 
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
+[![CI](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Gateway-009688?logo=fastapi&logoColor=white)](src/api/main.py)
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
-[![100% Local-First](https://img.shields.io/badge/LLM-Ollama%20Local--First-111827)](docker-compose.yml)
+[![Local-First](https://img.shields.io/badge/LLM-Ollama%20Local--First-111827)](docker-compose.yml)
 
-**AI Supply Chain Copilot** is a self-contained, 100% local-first AI/ML engineering portfolio project combining classical tabular machine learning (**XGBoost + TreeSHAP + MLflow**), standardized tool protocols (**FastMCP**), agentic orchestration (**LangGraph + Ollama**), and **pgvector RAG** over a unified global supply chain domain.
+**AI Supply Chain Copilot** is a self-contained, local-first supply chain analytics and decision-support application combining tabular machine learning (**XGBoost + TreeSHAP + MLflow**), standardized tool protocols (**FastMCP**), agentic orchestration (**LangGraph + Ollama**), and **pgvector RAG** over a unified global logistics domain.
 
 ---
 
@@ -14,7 +14,7 @@
 
 ```text
 +-------------------------------------------------------------------+
-|                     Streamlit Portfolio UI                        |
+|                        Streamlit Web UI                           |
 |   (Copilot Chat | Delay Risk & SHAP Inspector | What-If Sim)      |
 +---------------------------------+---------------------------------+
                                   | HTTP (REST only — strictly thin UI)
@@ -78,7 +78,7 @@ docker compose up --build -d
 # 3. Seed relational DB + pgvector SLA docs, train XGBoost model, and pull local Ollama model
 docker compose exec api python -m data.generator --seed 42 --load-db && \
 docker compose exec api python -m src.rag.ingest && \
-docker compose exec api python -m src.ml.train && \
+docker compose exec api python -m src.ml.train --from-db && \
 docker compose exec ollama ollama pull llama3.1:8b
 ```
 
@@ -149,7 +149,7 @@ AI-Supply-Chain-Copilot/
 │   └── api/                      # FastAPI gateway (/health, /predict, /chat, /simulate)
 ├── ui/
 │   ├── api_client.py             # Thin REST client calling FastAPI exclusively
-│   └── app.py                    # 3-tab Streamlit portfolio interface
+│   └── app.py                    # 3-tab Streamlit web interface
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
 │   ├── run_benchmark.py          # Mock & live benchmark runner

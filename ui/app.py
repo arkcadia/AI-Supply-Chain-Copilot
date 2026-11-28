@@ -1,4 +1,4 @@
-"""Thin Streamlit Portfolio UI for AI Supply Chain Copilot.
+"""Thin Streamlit Web UI for AI Supply Chain Copilot.
 
 Strictly communicates with the FastAPI gateway over HTTP (zero direct DB, ML, or LLM imports).
 """

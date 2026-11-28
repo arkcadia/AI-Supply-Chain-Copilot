@@ -96,7 +96,7 @@ def test_ui_api_client_contracts() -> None:
     ]
 
 
-def test_readme_contains_portfolio_sections() -> None:
+def test_readme_contains_core_sections() -> None:
     readme = Path("README.md").read_text(encoding="utf-8")
     for section in [
         "## System Architecture",
