@@ -1,0 +1,51 @@
+name: CI — Lint, Tests, ML Smoke & Eval Benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Run unit, guardrail, and mocked agent tests
+        run: uv run pytest -q
+
+      - name: ML Pipeline Smoke Test (ROC-AUC > 0.78)
+        run: |
+          uv run python -m src.ml.train --seed 42 --model-dir /tmp/ci_models
+          uv run python -c "
+          import json
+          from pathlib import Path
+          meta = json.loads(Path('/tmp/ci_models/model_metadata.json').read_text())
+          auc = meta['metrics']['roc_auc']
+          print(f'CI ML Smoke Test ROC-AUC={auc:.4f}')
+          assert auc > 0.78, f'ROC-AUC {auc} dropped below 0.78 threshold'
+          "
+
+      - name: Run Non-Regression Benchmark (Mock Mode)
+        run: uv run python -m evals.run_benchmark --mode mock --report-path /tmp/ci_eval_report.md
+
+      - name: Validate Docker Compose Manifest
+        run: docker compose config --quiet
