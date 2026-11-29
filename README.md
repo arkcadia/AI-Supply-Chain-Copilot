@@ -6,18 +6,16 @@
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
 [![Local-First](https://img.shields.io/badge/LLM-Ollama%20Local--First-111827)](docker-compose.yml)
 
-**AI Supply Chain Copilot** is a self-contained, local-first supply chain analytics and decision-support application combining tabular machine learning (**XGBoost + TreeSHAP + MLflow**), standardized tool protocols (**FastMCP**), agentic orchestration (**LangGraph + Ollama**), and **pgvector RAG** over a unified global logistics domain.
+AI Supply Chain Copilot is a local-first supply chain analytics and decision-support system. It combines tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a LangGraph agent exposed behind a FastAPI gateway. Everything runs locally on Docker Compose with Ollama and `sentence-transformers/all-MiniLM-L6-v2`, with optional environment overrides for OpenAI-compatible LLM endpoints.
 
----
-
-## System Architecture
+## System architecture
 
 ```text
 +-------------------------------------------------------------------+
 |                        Streamlit Web UI                           |
 |   (Copilot Chat | Delay Risk & SHAP Inspector | What-If Sim)      |
 +---------------------------------+---------------------------------+
-                                  | HTTP (REST only — strictly thin UI)
+                                  | HTTP/REST (thin client only)
                                   v
 +-------------------------------------------------------------------+
 |                     FastAPI Gateway Service                       |
@@ -50,32 +48,62 @@
           +-------------------------------+
 ```
 
----
+## Design and guardrails
 
-## Key Engineering Highlights
+### Two-layer read-only SQL
 
-- **Two-Layer Read-Only SQL Security:**
-  1. **Layer 1 (`sqlglot` AST Guardrail):** Parses every SQL query into an AST, rejects multi-statements, non-`SELECT` statements, write/DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), dangerous PostgreSQL functions (`pg_sleep`, `dblink`, `pg_read_file`), and non-allowlisted tables; automatically injects `LIMIT 50` (hard-capped at 500).
-  2. **Layer 2 (PostgreSQL Role Isolation):** Executes Text-to-SQL exclusively through `readonly_user` with `SELECT`-only privileges, `default_transaction_read_only = on`, and `statement_timeout = '5000ms'`.
-- **Leakage-Free Tabular ML + Explainability:** Deterministic (`seed=42`) 2,500-shipment generator with realistic operational signal (port congestion x Sea mode, weather risk, supplier reliability, carrier on-time rate, warehouse utilization). Trains an **XGBoost** classifier logged to **MLflow** and explains every score with **TreeSHAP** top-5 feature attributions.
-- **Contextual Markdown RAG (`pgvector`):** 10 supplier SLAs, Incoterms SOPs, and disruption playbooks referencing exact DB entities, chunked with parent-heading context preservation, embedded locally via `sentence-transformers/all-MiniLM-L6-v2` (384-dim), and indexed with `pgvector` HNSW cosine similarity.
-- **Standardized MCP & Agentic Guardrails:** Exposes all 4 tools over **FastMCP** (SSE/stdio) with strict Pydantic v2 I/O contracts and connects to **LangGraph** via `langchain-mcp-adapters`. Supports **Ollama** out of the box (zero paid API keys) with env-var switching to any OpenAI-compatible endpoint.
-- **Automated Non-Regression Evaluation & CI:** Curated 18-case golden benchmark (`evals/golden_dataset.json`) measuring tool-selection accuracy, SQL execution validity, groundedness/hallucination rate, and p50/p95 latency, enforced automatically on push/PR via GitHub Actions.
+Text-to-SQL queries go through two independent enforcement layers before touching PostgreSQL:
 
----
+1. `sqlglot` AST validation (`src/mcp_server/sql_guardrail.py`) parses the query and rejects multi-statements, non-`SELECT` statements, write or DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), unsafe PostgreSQL functions (`pg_sleep`, `dblink`, `pg_read_file`), and tables outside the domain allowlist. Queries without a `LIMIT` receive `LIMIT 50`, and explicit limits are capped at `500`.
+2. Database role isolation (`scripts/init_db.sql`, `src/core/db.py`) runs Text-to-SQL exclusively through the `readonly_user` PostgreSQL role with `SELECT`-only table grants, `default_transaction_read_only = on`, and `statement_timeout = '5000ms'`.
 
-## 3-Command Docker Quickstart
+### Service boundaries and schema validation
 
-> **Prerequisites:** Docker + Docker Compose v2 (no paid API keys required).
+Pydantic v2 models validate every FastAPI request/response and every FastMCP tool boundary. The Streamlit frontend (`ui/app.py`, `ui/api_client.py`) talks only to FastAPI over HTTP; an AST import test in `tests/test_ui_and_docs.py` verifies that `ui/` never imports SQLAlchemy, ML, or agent packages directly.
+
+### Tabular ML, explainability, and RAG
+
+A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relational tables (12 suppliers, 8 carriers, 6 warehouses, 2,500 shipments) and 10 aligned Markdown SLAs, SOPs, and disruption playbooks (`data/docs/`). An XGBoost classifier trains on leakage-free features, logs parameters, metrics, and model artifacts to MLflow, and returns top-5 TreeSHAP contributions per prediction (`src/ml/predict.py`). Markdown documents are split with parent-heading context preserved (`src/rag/chunker.py`), embedded locally as 384-dim vectors, and queried via `pgvector` HNSW cosine distance (`src/rag/retriever.py`).
+
+### Agent orchestration and non-regression testing
+
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), and `docker compose config`.
+
+## API and MCP surface
+
+### FastAPI gateway
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/health` | `GET` | Liveness status, active LLM config, and optional DB probe (`?check_db=true`) |
+| `/api/v1/predict` | `POST` | Score shipment delay probability and return top-5 SHAP risk drivers |
+| `/api/v1/model/info` | `GET` | Active model version, feature columns, and logged training metrics |
+| `/api/v1/chat` | `POST` | Run the LangGraph copilot and return answer, SQL, citations, and tool trace |
+| `/api/v1/simulate` | `POST` | Compare baseline vs. alternative carrier/mode cost, delay risk, and SOP approval tier |
+| `/api/v1/shipments` | `GET` | Read-only shipment summaries for UI selectors |
+| `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
+
+### FastMCP tools
+
+| Tool | Backed by | Description |
+| :--- | :--- | :--- |
+| `query_supply_chain_sql` | `sqlglot` + `readonly_user` | Runs sanitized read-only `SELECT` queries over the supply chain schema |
+| `search_supply_chain_docs` | `pgvector` cosine search | Retrieves ranked SLA/SOP/playbook excerpts with exact source filenames |
+| `predict_shipment_delay` | XGBoost + TreeSHAP | Predicts delay probability, risk tier, and top-5 SHAP factors |
+| `simulate_scenario` | Cost model + XGBoost | Evaluates a carrier or transport-mode switch and assigns the SOP approval tier |
+
+## Quickstart
+
+Requires Docker and Docker Compose v2. No external API keys are needed.
 
 ```bash
 # 1. Copy local-first environment defaults
 cp .env.example .env
 
-# 2. Build and launch PostgreSQL+pgvector, MLflow, Ollama, FastMCP, FastAPI, and Streamlit
+# 2. Build and start PostgreSQL+pgvector, MLflow, Ollama, FastMCP, FastAPI, and Streamlit
 docker compose up --build -d
 
-# 3. Seed relational DB + pgvector SLA docs, train XGBoost model, and pull local Ollama model
+# 3. Seed PostgreSQL + pgvector docs, train the XGBoost model, and pull the local Ollama model
 docker compose exec api python -m data.generator --seed 42 --load-db && \
 docker compose exec api python -m src.rag.ingest && \
 docker compose exec api python -m src.ml.train --from-db && \
@@ -84,59 +112,59 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
-| **Streamlit UI** | `http://localhost:8501` | Copilot Chat, Delay Risk & SHAP Inspector, What-If Simulator |
-| **FastAPI Docs** | `http://localhost:8000/docs` | Interactive OpenAPI / Swagger gateway |
-| **FastMCP Server** | `http://localhost:8001/sse` | Standardized MCP tool server (SSE transport) |
-| **MLflow UI** | `http://localhost:5000` | Experiment metrics, parameters, and XGBoost artifacts |
+| Streamlit UI | `http://localhost:8501` | Copilot Chat, Delay Risk & SHAP Inspector, What-If Simulator |
+| FastAPI Docs | `http://localhost:8000/docs` | OpenAPI / Swagger gateway |
+| FastMCP Server | `http://localhost:8001/sse` | MCP tool server (SSE transport) |
+| MLflow UI | `http://localhost:5000` | Experiment metrics, parameters, and model artifacts |
 
----
-
-## Local Development Workflow (Without Docker)
+## Local development
 
 ```bash
-uv sync --extra dev          # Install dependencies
-make train                   # Train XGBoost + log run to MLflow SQLite backend
+uv sync --extra dev          # Install runtime and dev dependencies
+make train                   # Train XGBoost and log to local MLflow SQLite backend
 make eval                    # Run 18-case non-regression benchmark (mock mode)
 make lint                    # Run ruff check .
-make test                    # Run full pytest suite (unit, guardrail, ML, MCP, agent, UI)
+make test                    # Run full pytest suite (42 tests)
 ```
 
----
+To use an OpenAI-compatible provider instead of Ollama, set `LLM_PROVIDER=openai`, `OPENAI_API_BASE`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `.env`.
 
-## Verified ML & Evaluation Benchmark Summary
+## Benchmarks
 
-### XGBoost Delay Risk Model (2,500 Shipments, `seed=42`, 80/20 Stratified Split)
+### XGBoost delay-risk model
+
+Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/20 split):
 
 | Metric | Score |
 | :--- | ---: |
-| **ROC-AUC** | **0.9083** |
-| **F1 Score** | **0.7979** |
-| **Precision** | **0.8475** |
-| **Recall** | **0.7538** |
-| **Accuracy** | **0.8480** |
-| **Brier Score** | **0.1154** |
+| ROC-AUC | 0.9083 |
+| F1 Score | 0.7979 |
+| Precision | 0.8475 |
+| Recall | 0.7538 |
+| Accuracy | 0.8480 |
+| Brier Score | 0.1154 |
 
-### Copilot Non-Regression Benchmark (`evals/latest_report.md`, 18 Golden Cases, Mock Mode)
+### Copilot evaluation suite
 
-| Metric | Score | Target |
+Measured on 18 golden cases covering SQL analytics, RAG retrieval, ML scoring, What-If simulation, multi-tool queries, and out-of-scope/DDL refusals (`evals/latest_report.md`, mock mode):
+
+| Metric | Score | Gate |
 | :--- | ---: | ---: |
-| **Tool-Selection Accuracy** | **100.0%** | >= 90.0% |
-| **SQL Execution Validity** | **100.0%** | >= 95.0% |
-| **Groundedness Rate** | **100.0%** | >= 90.0% |
-| **Hallucination Rate** | **0.0%** | <= 10.0% |
-| **Latency (p50 / p95)** | **7.1 ms / 24.0 ms** | - |
+| Tool-Selection Accuracy | 100.0% | >= 90.0% |
+| SQL Execution Validity | 100.0% | >= 95.0% |
+| Groundedness Rate | 100.0% | >= 90.0% |
+| Hallucination Rate | 0.0% | <= 10.0% |
+| Latency (p50 / p95) | 7.1 ms / 24.0 ms | - |
 
-> Run `uv run python -m evals.run_benchmark --mode live` against a running Ollama + PostgreSQL stack to benchmark live local LLM performance.
+Run `uv run python -m evals.run_benchmark --mode live` against a running Ollama and PostgreSQL stack to benchmark live local LLM execution.
 
----
-
-## Project Structure
+## Project structure
 
 ```text
 AI-Supply-Chain-Copilot/
 ├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke test, eval benchmark, compose check
 ├── scripts/
-│   └── init_db.sql               # PostgreSQL 16 + pgvector schema & readonly_user isolation
+│   └── init_db.sql               # PostgreSQL 16 + pgvector schema and readonly_user isolation
 ├── data/
 │   ├── generator.py              # Deterministic (seed=42) relational DB + RAG docs generator
 │   └── docs/                     # 10 aligned SLA contracts, SOPs, and disruption playbooks
@@ -152,9 +180,9 @@ AI-Supply-Chain-Copilot/
 │   └── app.py                    # 3-tab Streamlit web interface
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
-│   ├── run_benchmark.py          # Mock & live benchmark runner
+│   ├── run_benchmark.py          # Mock and live benchmark runner
 │   └── latest_report.md          # Generated Markdown benchmark summary
-├── tests/                        # 40+ unit, adversarial SQL, ML, MCP, agent, eval & UI tests
+├── tests/                        # 42 unit, adversarial SQL, ML, MCP, agent, eval & UI tests
 ├── docker-compose.yml
 ├── Dockerfile
 ├── Makefile

@@ -99,11 +99,12 @@ def test_ui_api_client_contracts() -> None:
 def test_readme_contains_core_sections() -> None:
     readme = Path("README.md").read_text(encoding="utf-8")
     for section in [
-        "## System Architecture",
-        "## Key Engineering Highlights",
-        "## 3-Command Docker Quickstart",
-        "## Verified ML & Evaluation Benchmark Summary",
-        "## Project Structure",
+        "## System architecture",
+        "## Design and guardrails",
+        "## API and MCP surface",
+        "## Quickstart",
+        "## Benchmarks",
+        "## Project structure",
         "docker compose up --build -d",
         "readonly_user",
         "sqlglot",
