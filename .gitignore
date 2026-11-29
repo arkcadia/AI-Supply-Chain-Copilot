@@ -24,6 +24,7 @@ mlruns/
 mlartifacts/
 models/*.joblib
 models/*.json
+evals/latest_report.md
 *.db
 *.sqlite
 *.sqlite3

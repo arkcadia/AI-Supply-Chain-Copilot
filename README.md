@@ -144,19 +144,9 @@ Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/
 | Accuracy | 0.8480 |
 | Brier Score | 0.1154 |
 
-### Copilot evaluation suite
+### Copilot evaluation harness
 
-Measured on 18 golden cases covering SQL analytics, RAG retrieval, ML scoring, What-If simulation, multi-tool queries, and out-of-scope/DDL refusals (`evals/latest_report.md`, mock mode):
-
-| Metric | Score | Gate |
-| :--- | ---: | ---: |
-| Tool-Selection Accuracy | 100.0% | >= 90.0% |
-| SQL Execution Validity | 100.0% | >= 95.0% |
-| Groundedness Rate | 100.0% | >= 90.0% |
-| Hallucination Rate | 0.0% | <= 10.0% |
-| Latency (p50 / p95) | 7.1 ms / 24.0 ms | - |
-
-Run `uv run python -m evals.run_benchmark --mode live` against a running Ollama and PostgreSQL stack to benchmark live local LLM execution.
+`evals/run_benchmark.py` runs 18 golden prompts (`evals/golden_dataset.json`) across SQL analytics, RAG retrieval, ML scoring, What-If simulation, multi-tool routing, and out-of-scope or DDL refusal cases. CI executes it in `--mode mock` as a deterministic orchestration regression check (verifying tool routing, SQL guardrails, citation propagation, and schema compliance without requiring a live GPU/LLM). Run `uv run python -m evals.run_benchmark --mode live` against a running Ollama and PostgreSQL stack to measure real LLM tool-selection accuracy, SQL validity, groundedness, and p50/p95 latency into `evals/latest_report.md`.
 
 ## Project structure
 
@@ -180,8 +170,7 @@ AI-Supply-Chain-Copilot/
 │   └── app.py                    # 3-tab Streamlit web interface
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
-│   ├── run_benchmark.py          # Mock and live benchmark runner
-│   └── latest_report.md          # Generated Markdown benchmark summary
+│   └── run_benchmark.py          # Mock CI regression check and live Ollama benchmark runner
 ├── tests/                        # 42 unit, adversarial SQL, ML, MCP, agent, eval & UI tests
 ├── docker-compose.yml
 ├── Dockerfile
