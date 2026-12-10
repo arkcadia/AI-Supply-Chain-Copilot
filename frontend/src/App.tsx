@@ -19,6 +19,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null);
+  const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
   const [dark, setDark] = useState<boolean>(true);
 
   useEffect(() => {
@@ -233,7 +234,14 @@ export function App() {
             </div>
 
             <div className="xl:col-span-5 min-w-0">
-              <ShipmentInspector shipment={selectedShipment} carriers={carriers} />
+              <ShipmentInspector
+                shipment={selectedShipment}
+                carriers={carriers}
+                onAskCopilot={(prompt) => {
+                  setPendingCopilotPrompt(prompt);
+                  setActiveTab('copilot');
+                }}
+              />
             </div>
           </div>
         )}
@@ -245,7 +253,12 @@ export function App() {
           />
         )}
 
-        {activeTab === 'copilot' && <CopilotView />}
+        {activeTab === 'copilot' && (
+          <CopilotView
+            initialPrompt={pendingCopilotPrompt}
+            onConsumeInitialPrompt={() => setPendingCopilotPrompt(null)}
+          />
+        )}
       </main>
     </div>
   );

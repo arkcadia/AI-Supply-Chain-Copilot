@@ -82,6 +82,20 @@ export function useDelayPrediction(shipment: ShipmentSummary | null) {
   });
 }
 
+export function useCustomDelayPrediction(
+  features: ShipmentFeatures | null,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: ['predict-custom', features],
+    queryFn: () => apiClient.predict(features!),
+    enabled: Boolean(enabled && features),
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
+    retry: 1,
+  });
+}
+
 export function useScenarioSimulation(payload: SimulateScenarioInput | null) {
   return useQuery({
     queryKey: [

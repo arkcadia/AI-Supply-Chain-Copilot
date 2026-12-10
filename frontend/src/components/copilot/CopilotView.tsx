@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Database, FileText, Loader2, Send, ShieldCheck, Terminal } from 'lucide-react';
 import type { ChatResponse } from '../../api/types';
 import { useCopilotChat } from '../../api/queries';
@@ -10,6 +10,11 @@ interface ChatTurn {
   error?: string;
 }
 
+interface CopilotViewProps {
+  initialPrompt?: string | null;
+  onConsumeInitialPrompt?: () => void;
+}
+
 const SAMPLE_PROMPTS = [
   'Which top 3 suppliers have the most delayed shipments?',
   "What is the late delivery penalty clause in Shenzhen Volta Components' SLA?",
@@ -19,12 +24,25 @@ const SAMPLE_PROMPTS = [
 
 type DrawerTab = 'trace' | 'sql' | 'citations';
 
-export function CopilotView() {
+export function CopilotView({
+  initialPrompt,
+  onConsumeInitialPrompt,
+}: CopilotViewProps = {}) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('trace');
   const [input, setInput] = useState('');
+  const [prefilledNotice, setPrefilledNotice] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const chatMutation = useCopilotChat();
+
+  useEffect(() => {
+    if (!initialPrompt) return;
+    setInput(initialPrompt);
+    setPrefilledNotice(true);
+    onConsumeInitialPrompt?.();
+    inputRef.current?.focus();
+  }, [initialPrompt, onConsumeInitialPrompt]);
 
   async function submitPrompt(promptText: string) {
     const trimmed = promptText.trim();
@@ -34,6 +52,7 @@ export function CopilotView() {
     setTurns((prev) => [...prev, { id, prompt: trimmed }]);
     setSelectedTurnId(id);
     setInput('');
+    setPrefilledNotice(false);
 
     try {
       const response = await chatMutation.mutateAsync({ message: trimmed });
@@ -163,27 +182,39 @@ export function CopilotView() {
         </div>
 
         {/* Composer */}
-        <form
-          onSubmit={handleSubmit}
-          className="p-3.5 border-t border-line bg-panel flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask SQL analytics, SLA terms, SHAP risk, or What-If rerouting..."
-            disabled={chatMutation.isPending}
-            className="flex-1 text-xs px-3 py-2.5 rounded-md bg-surface border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand"
-          />
-          <button
-            type="submit"
-            disabled={chatMutation.isPending || input.trim().length < 2}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-brand text-brand-ink text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Send
-          </button>
-        </form>
+        <div className="p-3.5 border-t border-line bg-panel space-y-2">
+          {prefilledNotice && (
+            <div className="flex items-center justify-between text-[11px] px-2.5 py-1 rounded bg-brand/10 border border-brand/30 text-brand">
+              <span>Pre-filled from Control Tower — review or press Send to query the Copilot.</span>
+              <button
+                type="button"
+                onClick={() => setPrefilledNotice(false)}
+                className="underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask SQL analytics, SLA terms, SHAP risk, or What-If rerouting..."
+              disabled={chatMutation.isPending}
+              className="flex-1 text-xs px-3 py-2.5 rounded-md bg-surface border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand"
+            />
+            <button
+              type="submit"
+              disabled={chatMutation.isPending || input.trim().length < 2}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-brand text-brand-ink text-xs font-medium hover:opacity-90 disabled:opacity-40 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Send
+            </button>
+          </form>
+        </div>
       </div>
 
       {/* Right: MCP Evidence & Audit Drawer */}
