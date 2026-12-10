@@ -78,12 +78,16 @@ export function ShipmentInspector({
   carriers,
   onAskCopilot,
 }: ShipmentInspectorProps) {
-  const [targetMode, setTargetMode] = useState<TransportMode>('Air');
+  const [targetMode, setTargetMode] = useState<TransportMode>(() =>
+    shipment?.carrier_mode === 'Air' ? 'Sea' : 'Air'
+  );
   const [targetCarrierId, setTargetCarrierId] = useState<string>('');
   const [stressMode, setStressMode] = useState<boolean>(false);
-  const [customFeatures, setCustomFeatures] = useState<ShipmentFeatures | null>(null);
-  const [debouncedFeatures, setDebouncedFeatures] = useState<ShipmentFeatures | null>(
-    null
+  const [customFeatures, setCustomFeatures] = useState<ShipmentFeatures | null>(() =>
+    shipment ? shipmentToFeatures(shipment) : null
+  );
+  const [debouncedFeatures, setDebouncedFeatures] = useState<ShipmentFeatures | null>(() =>
+    shipment ? shipmentToFeatures(shipment) : null
   );
 
   // Sync defaults whenever the selected shipment changes

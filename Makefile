@@ -3,9 +3,11 @@
 UV ?= uv
 
 # On macOS without `brew install libomp`, fall back to torch's bundled libomp.dylib so xgboost loads cleanly.
-TORCH_LIB := $(firstword $(wildcard .venv/lib/python*/site-packages/torch/lib))
-ifneq ($(TORCH_LIB),)
-  export DYLD_LIBRARY_PATH := $(TORCH_LIB):$(DYLD_LIBRARY_PATH)
+ifeq ($(shell uname -s),Darwin)
+  TORCH_LIB := $(firstword $(wildcard .venv/lib/python*/site-packages/torch/lib))
+  ifneq ($(TORCH_LIB),)
+    export DYLD_LIBRARY_PATH := $(if $(DYLD_LIBRARY_PATH),$(TORCH_LIB):$(DYLD_LIBRARY_PATH),$(TORCH_LIB))
+  endif
 endif
 export MLFLOW_DISABLE_AGENT_HINT := 1
 

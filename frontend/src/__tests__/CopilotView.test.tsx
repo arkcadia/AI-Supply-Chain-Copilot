@@ -85,4 +85,14 @@ describe('CopilotView & MCP Audit Drawer', () => {
     expect(screen.getByText(/Pre-filled from Control Tower/i)).toBeInTheDocument();
     expect(onConsume).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores Enter submission for 1-character inputs (< min_length=2)', async () => {
+    const user = userEvent.setup();
+    const chatSpy = vi.spyOn(apiClient, 'chat');
+    renderWithQuery(<CopilotView />);
+
+    const input = screen.getByPlaceholderText(/Ask SQL analytics/i);
+    await user.type(input, 'a{Enter}');
+    expect(chatSpy).not.toHaveBeenCalled();
+  });
 });

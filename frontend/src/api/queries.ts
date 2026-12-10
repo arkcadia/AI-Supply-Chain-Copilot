@@ -9,7 +9,11 @@ import type {
 
 export function shipmentToFeatures(s: ShipmentSummary): ShipmentFeatures {
   const parts = String(s.order_date).split('-');
-  const orderMonth = Number(parts[1]) || 1;
+  const parsedMonth = Number(parts[1]);
+  const orderMonth =
+    Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+      ? parsedMonth
+      : 1;
   return {
     weight_kg: Number(s.weight_kg),
     shipping_cost_usd: Number(s.shipping_cost_usd),

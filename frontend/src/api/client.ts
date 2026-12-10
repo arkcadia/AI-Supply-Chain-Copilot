@@ -24,20 +24,41 @@ export class APIError extends Error {
   }
 }
 
+function formatErrorDetail(detail: unknown): string | null {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object' && 'msg' in item) {
+          return String((item as { msg: unknown }).msg);
+        }
+        return null;
+      })
+      .filter((m): m is string => Boolean(m));
+    if (msgs.length > 0) return msgs.join('; ');
+  }
+  return null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers, ...rest } = init ?? {};
+  const mergedHeaders: HeadersInit = {
+    ...(rest.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    ...(headers ?? {}),
+  };
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-    ...init,
+    ...rest,
+    headers: mergedHeaders,
   });
 
   if (!res.ok) {
     let detail = res.statusText;
     try {
-      const body = (await res.json()) as { detail?: string };
-      if (body?.detail) detail = body.detail;
+      const body = (await res.json()) as { detail?: unknown };
+      const parsed = formatErrorDetail(body?.detail);
+      if (parsed) detail = parsed;
     } catch {
       // Fallback to status text when response is not JSON.
     }

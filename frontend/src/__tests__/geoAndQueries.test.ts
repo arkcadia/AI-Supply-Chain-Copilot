@@ -56,9 +56,9 @@ describe('shipmentToFeatures', () => {
     });
   });
 
-  it('defaults order_month to 1 if order_date is malformed', () => {
-    const features = shipmentToFeatures({ ...SAMPLE_SHIPMENT, order_date: 'invalid' });
-    expect(features.order_month).toBe(1);
+  it('defaults order_month to 1 if order_date is malformed or out of range', () => {
+    expect(shipmentToFeatures({ ...SAMPLE_SHIPMENT, order_date: 'invalid' }).order_month).toBe(1);
+    expect(shipmentToFeatures({ ...SAMPLE_SHIPMENT, order_date: '2026-99-01' }).order_month).toBe(1);
   });
 });
 

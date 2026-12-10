@@ -153,8 +153,9 @@ export function CorridorMap({
     return m;
   }, [warehouses]);
 
+  const hoveredArc = arcs.find((a) => a.shipment.shipment_id === hoveredId) ?? null;
   const activeArc =
-    arcs.find((a) => a.shipment.shipment_id === hoveredId) ??
+    hoveredArc ??
     arcs.find((a) => a.shipment.shipment_id === selectedShipmentId) ??
     null;
 
@@ -202,11 +203,12 @@ export function CorridorMap({
 
   function handlePointerMove(e: PointerEvent<SVGSVGElement>) {
     if (!dragging || !dragStart.current) return;
-    const dx = e.clientX - dragStart.current.x;
-    const dy = e.clientY - dragStart.current.y;
-    setTransform((prev) =>
-      clampPan(prev.scale, dragStart.current!.tx + dx, dragStart.current!.ty + dy)
-    );
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? WIDTH / rect.width : 1;
+    const scaleY = rect.height > 0 ? HEIGHT / rect.height : 1;
+    const nextX = dragStart.current.tx + (e.clientX - dragStart.current.x) * scaleX;
+    const nextY = dragStart.current.ty + (e.clientY - dragStart.current.y) * scaleY;
+    setTransform((prev) => clampPan(prev.scale, nextX, nextY));
   }
 
   function handlePointerUp() {
@@ -431,7 +433,7 @@ export function CorridorMap({
             <div className="flex items-center gap-3 font-mono text-muted shrink-0">
               <span>Port {activeArc.shipment.port_congestion_index.toFixed(2)}</span>
               <span>Weather {activeArc.shipment.weather_risk_index.toFixed(2)}</span>
-              <span>{hoveredId ? 'Hovering' : 'Selected'}</span>
+              <span>{hoveredArc ? 'Hovering' : 'Selected'}</span>
             </div>
           </>
         ) : (

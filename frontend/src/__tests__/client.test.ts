@@ -22,12 +22,12 @@ describe('apiClient HTTP contracts', () => {
     });
   }
 
-  it('calls GET endpoints with expected paths and query params', async () => {
+  it('calls GET endpoints without Content-Type header and with expected paths', async () => {
     mockJsonResponse({ status: 'ok', database_connected: true });
     await expect(apiClient.health(true)).resolves.toMatchObject({ status: 'ok' });
     expect(fetchMock).toHaveBeenLastCalledWith(
       '/health?check_db=true',
-      expect.objectContaining({ headers: expect.objectContaining({ 'Content-Type': 'application/json' }) })
+      expect.objectContaining({ headers: {} })
     );
 
     mockJsonResponse({ model_version: 'v1' });
@@ -98,6 +98,19 @@ describe('apiClient HTTP contracts', () => {
       name: 'APIError',
       status: 404,
       message: '404 Shipment not found',
+    });
+  });
+
+  it('formats FastAPI 422 array validation details cleanly', async () => {
+    mockJsonResponse(
+      { detail: [{ loc: ['body', 'message'], msg: 'String should have at least 2 characters' }] },
+      422,
+      'Unprocessable Entity'
+    );
+    await expect(apiClient.chat({ message: 'a' })).rejects.toMatchObject({
+      name: 'APIError',
+      status: 422,
+      message: '422 String should have at least 2 characters',
     });
   });
 

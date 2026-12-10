@@ -291,7 +291,7 @@ def test_chat_simulate_and_catalog_api_endpoints(agent_env) -> None:
     )
     assert warehouses_body[0]["total_shipments"] > 0
 
-    # CORS headers allow local Control Tower Vite dev server
+    # CORS headers allow local Control Tower Vite dev server and reject untrusted origins
     cors_resp = client.options(
         "/api/v1/warehouses",
         headers={
@@ -301,3 +301,13 @@ def test_chat_simulate_and_catalog_api_endpoints(agent_env) -> None:
     )
     assert cors_resp.status_code == 200
     assert cors_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert cors_resp.headers.get("access-control-allow-credentials") is None
+
+    disallowed_resp = client.options(
+        "/api/v1/warehouses",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert disallowed_resp.headers.get("access-control-allow-origin") is None

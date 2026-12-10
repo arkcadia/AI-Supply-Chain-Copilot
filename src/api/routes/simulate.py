@@ -10,10 +10,12 @@ from sqlalchemy.engine import Engine
 
 from src.api.routes.predict import get_delay_predictor_dep
 from src.core.db import get_readonly_engine
+from src.core.logging import get_logger
 from src.mcp_server.schemas import SimulateScenarioInput, SimulationResult
 from src.mcp_server.tools import execute_scenario_simulation
 from src.ml.predict import DelayPredictor
 
+logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["simulation"])
 
 
@@ -80,12 +82,18 @@ def list_shipments(
     try:
         with engine.connect() as conn:
             rows = conn.execute(sql, {"limit": limit}).mappings().all()
-        return [
-            {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in dict(r).items()}
-            for r in rows
-        ]
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            item = {
+                k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in dict(r).items()
+            }
+            if "is_delayed" in item:
+                item["is_delayed"] = bool(item["is_delayed"])
+            result.append(item)
+        return result
     except Exception as exc:  # pragma: no cover - defensive guard
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+        logger.exception("Failed to list shipments")
+        raise HTTPException(status_code=503, detail="Database unavailable.") from exc
 
 
 @router.get("/carriers")
@@ -102,7 +110,8 @@ def list_carriers(
             )
         return [dict(r) for r in rows]
     except Exception as exc:  # pragma: no cover - defensive guard
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+        logger.exception("Failed to list warehouses")
+        raise HTTPException(status_code=503, detail="Database unavailable.") from exc
 
 
 @router.get("/warehouses")
@@ -142,4 +151,5 @@ def list_warehouses(
             for r in rows
         ]
     except Exception as exc:  # pragma: no cover - defensive guard
-        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+        logger.exception("Failed to list warehouses")
+        raise HTTPException(status_code=503, detail="Database unavailable.") from exc

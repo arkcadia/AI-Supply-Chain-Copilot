@@ -46,7 +46,7 @@ export function CopilotView({
 
   async function submitPrompt(promptText: string) {
     const trimmed = promptText.trim();
-    if (!trimmed || chatMutation.isPending) return;
+    if (trimmed.length < 2 || chatMutation.isPending) return;
 
     const id = `turn-${Date.now()}`;
     setTurns((prev) => [...prev, { id, prompt: trimmed }]);

@@ -9,7 +9,6 @@ import {
 } from '@tanstack/react-table';
 import { ArrowUpDown, Search } from 'lucide-react';
 import type { ShipmentSummary } from '../../api/types';
-import { riskFromCongestion } from '../../lib/geo';
 
 interface ShipmentTableProps {
   shipments: ShipmentSummary[];
@@ -108,7 +107,7 @@ export function ShipmentTable({
       {
         id: 'signal',
         header: 'Status',
-        accessorFn: (row) => riskFromCongestion(row),
+        accessorFn: (row) => (row.is_delayed ? 1 : 0),
         cell: ({ row }) => {
           const s = row.original;
           return s.is_delayed ? (

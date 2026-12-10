@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import {
   useCarriers,
@@ -81,10 +81,25 @@ export function App() {
     [shipments]
   );
 
+  const handleConsumePrompt = useCallback(() => {
+    setPendingCopilotPrompt(null);
+  }, []);
+
   const rocAuc =
     modelQuery.data?.metrics && typeof modelQuery.data.metrics.roc_auc === 'number'
       ? modelQuery.data.metrics.roc_auc.toFixed(3)
       : null;
+
+  const isRefreshing =
+    shipmentsQuery.isFetching ||
+    warehousesQuery.isFetching ||
+    carriersQuery.isFetching ||
+    modelQuery.isFetching;
+
+  const activeError =
+    activeTab === 'warehouses'
+      ? warehousesQuery.error
+      : shipmentsQuery.error ?? warehousesQuery.error;
 
   return (
     <div className="min-h-screen flex bg-surface text-ink">
@@ -129,25 +144,25 @@ export function App() {
               type="button"
               onClick={() => {
                 void healthQuery.refetch();
+                void modelQuery.refetch();
                 void shipmentsQuery.refetch();
+                void carriersQuery.refetch();
                 void warehousesQuery.refetch();
               }}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-ink hover:bg-elevated transition-colors cursor-pointer"
             >
-              <RefreshCw
-                className={`w-3 h-3 ${shipmentsQuery.isFetching ? 'animate-spin' : ''}`}
-              />
+              <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
               Refresh
             </button>
           </div>
         </header>
 
         {/* Backend Unreachable Banner */}
-        {shipmentsQuery.isError && (
+        {activeError && (
           <div className="mx-5 mt-4 p-3 rounded-lg bg-risk/10 border border-risk/30 text-xs text-risk flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>
-              Could not reach FastAPI gateway ({shipmentsQuery.error.message}). Start the API with{' '}
+              Could not reach FastAPI gateway ({activeError.message}). Start the API with{' '}
               <code className="font-mono px-1 py-0.5 rounded bg-panel border border-line">
                 make run-api
               </code>{' '}
@@ -235,6 +250,7 @@ export function App() {
 
             <div className="xl:col-span-5 min-w-0">
               <ShipmentInspector
+                key={selectedShipment?.shipment_id ?? 'empty'}
                 shipment={selectedShipment}
                 carriers={carriers}
                 onAskCopilot={(prompt) => {
@@ -253,12 +269,13 @@ export function App() {
           />
         )}
 
-        {activeTab === 'copilot' && (
+        {/* Keep CopilotView mounted so chat history & in-flight tool turns survive tab switches */}
+        <div className={activeTab === 'copilot' ? 'flex-1 flex flex-col' : 'hidden'}>
           <CopilotView
             initialPrompt={pendingCopilotPrompt}
-            onConsumeInitialPrompt={() => setPendingCopilotPrompt(null)}
+            onConsumeInitialPrompt={handleConsumePrompt}
           />
-        )}
+        </div>
       </main>
     </div>
   );
