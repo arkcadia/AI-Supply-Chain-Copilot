@@ -1,0 +1,152 @@
+export type TransportMode = 'Air' | 'Sea' | 'Road' | 'Rail';
+export type SupplierTier = 'Tier-1' | 'Tier-2' | 'Tier-3';
+export type RiskTier = 'low' | 'medium' | 'high';
+export type ApprovalLevel =
+  | 'auto_approved'
+  | 'regional_ops_manager'
+  | 'vp_supply_chain'
+  | 'not_recommended';
+
+export interface HealthResponse {
+  status: 'ok' | 'degraded';
+  service: string;
+  version: string;
+  environment: string;
+  llm_provider: 'ollama' | 'openai';
+  llm_model: string;
+  database_connected: boolean;
+}
+
+export interface ModelInfoResponse {
+  model_version: string;
+  feature_columns: string[];
+  metrics?: Record<string, number>;
+  [key: string]: unknown;
+}
+
+export interface ShipmentSummary {
+  shipment_id: string;
+  order_date: string;
+  weight_kg: number;
+  shipping_cost_usd: number;
+  distance_km: number;
+  weather_risk_index: number;
+  port_congestion_index: number;
+  is_delayed: boolean;
+  supplier_id?: string;
+  supplier_name: string;
+  supplier_country?: string;
+  supplier_reliability_score: number;
+  supplier_avg_lead_time_days: number;
+  supplier_tier: SupplierTier;
+  carrier_id: string;
+  carrier_name: string;
+  carrier_mode: TransportMode;
+  carrier_base_cost_per_kg: number;
+  carrier_on_time_rate: number;
+  warehouse_id?: string;
+  warehouse_name: string;
+  warehouse_region?: string;
+  warehouse_capacity_utilization_pct: number;
+}
+
+export interface Carrier {
+  carrier_id: string;
+  name: string;
+  mode: TransportMode;
+  base_cost_per_kg: number;
+  on_time_rate: number;
+}
+
+export interface WarehouseSummary {
+  warehouse_id: string;
+  name: string;
+  region: string;
+  capacity_utilization_pct: number;
+  total_shipments: number;
+  delayed_shipments: number;
+  avg_port_congestion: number;
+}
+
+export interface ShipmentFeatures {
+  weight_kg: number;
+  shipping_cost_usd: number;
+  distance_km: number;
+  weather_risk_index: number;
+  port_congestion_index: number;
+  supplier_reliability_score: number;
+  supplier_avg_lead_time_days: number;
+  supplier_tier: SupplierTier;
+  carrier_mode: TransportMode;
+  carrier_base_cost_per_kg: number;
+  carrier_on_time_rate: number;
+  warehouse_capacity_utilization_pct: number;
+  order_month: number;
+}
+
+export interface ShapContribution {
+  feature: string;
+  feature_value: number;
+  shap_value: number;
+  direction: 'increases_risk' | 'decreases_risk';
+}
+
+export interface DelayPrediction {
+  delay_probability: number;
+  predicted_delayed: boolean;
+  risk_tier: RiskTier;
+  base_value: number;
+  top_shap_factors: ShapContribution[];
+  model_version: string;
+}
+
+export interface SimulateScenarioInput {
+  shipment_id: string;
+  new_carrier_id?: string | null;
+  new_mode?: TransportMode | null;
+}
+
+export interface ScenarioSnapshot {
+  carrier_id: string;
+  carrier_name: string;
+  mode: TransportMode;
+  shipping_cost_usd: number;
+  delay_probability: number;
+  risk_tier: RiskTier;
+  top_shap_factors: ShapContribution[];
+}
+
+export interface SimulationResult {
+  shipment_id: string;
+  supplier_name: string;
+  warehouse_name: string;
+  weight_kg: number;
+  distance_km: number;
+  baseline: ScenarioSnapshot;
+  alternative: ScenarioSnapshot;
+  cost_delta_usd: number;
+  delay_probability_delta: number;
+  approval_level: ApprovalLevel;
+  recommendation: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  thread_id?: string | null;
+}
+
+export interface ToolTraceItem {
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  status: 'ok' | 'error';
+  summary: string;
+}
+
+export interface ChatResponse {
+  answer: string;
+  tools_invoked: string[];
+  tool_trace: ToolTraceItem[];
+  sql_executed: string | null;
+  citations: string[];
+  latency_ms: number;
+}

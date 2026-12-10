@@ -33,3 +33,10 @@ evals/latest_report.md
 .vscode/
 .idea/
 .DS_Store
+
+# Frontend (Control Tower Web UI)
+frontend/node_modules/
+frontend/dist/
+
+# Local knowledge graph cache/output
+graphify-out/

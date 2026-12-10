@@ -1,6 +1,15 @@
-.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui clean
+.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui run-web clean
 
 UV ?= uv
+
+# On macOS without `brew install libomp`, fall back to torch's bundled libomp.dylib so xgboost loads cleanly.
+ifeq ($(shell uname -s),Darwin)
+  TORCH_LIB := $(firstword $(wildcard .venv/lib/python*/site-packages/torch/lib))
+  ifneq ($(TORCH_LIB),)
+    export DYLD_LIBRARY_PATH := $(if $(DYLD_LIBRARY_PATH),$(TORCH_LIB):$(DYLD_LIBRARY_PATH),$(TORCH_LIB))
+  endif
+endif
+export MLFLOW_DISABLE_AGENT_HINT := 1
 
 install:
 	$(UV) sync --extra dev
@@ -41,6 +50,9 @@ run-api:
 
 run-ui:
 	$(UV) run streamlit run ui/app.py --server.port 8501
+
+run-web:
+	cd frontend && npm run dev
 
 clean:
 	rm -rf .pytest_cache .ruff_cache mlruns mlartifacts models/*.joblib models/*.json
