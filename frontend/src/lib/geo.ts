@@ -5,6 +5,9 @@ export interface HubCoord {
   label: string;
   coords: [number, number]; // [lon, lat]
   backupHub: string;
+  labelDx: number;
+  labelDy: number;
+  textAnchor: 'start' | 'end';
 }
 
 export const WAREHOUSE_COORDS: Record<string, HubCoord> = {
@@ -13,36 +16,54 @@ export const WAREHOUSE_COORDS: Record<string, HubCoord> = {
     label: 'Rotterdam',
     coords: [4.4777, 51.9244],
     backupHub: 'WH-002 Hamburg Port Distribution',
+    labelDx: -14,
+    labelDy: 12,
+    textAnchor: 'end',
   },
   'WH-002': {
     id: 'WH-002',
     label: 'Hamburg',
     coords: [9.9937, 53.5511],
     backupHub: 'WH-001 Rotterdam EuroHub',
+    labelDx: 14,
+    labelDy: -10,
+    textAnchor: 'start',
   },
   'WH-003': {
     id: 'WH-003',
     label: 'Los Angeles',
     coords: [-118.2437, 33.7701],
     backupHub: 'WH-004 Savannah Atlantic Hub',
+    labelDx: -12,
+    labelDy: 4,
+    textAnchor: 'end',
   },
   'WH-004': {
     id: 'WH-004',
     label: 'Savannah',
     coords: [-81.0912, 32.0809],
     backupHub: 'WH-003 Los Angeles Gateway DC',
+    labelDx: 12,
+    labelDy: 10,
+    textAnchor: 'start',
   },
   'WH-005': {
     id: 'WH-005',
     label: 'Singapore',
     coords: [103.8198, 1.3521],
     backupHub: 'WH-006 Tokyo Bay Fulfillment',
+    labelDx: -12,
+    labelDy: 14,
+    textAnchor: 'end',
   },
   'WH-006': {
     id: 'WH-006',
     label: 'Tokyo',
     coords: [139.7454, 35.6586],
     backupHub: 'WH-005 Singapore Strait Logistics',
+    labelDx: 12,
+    labelDy: 2,
+    textAnchor: 'start',
   },
 };
 

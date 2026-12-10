@@ -1,14 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { AlertTriangle, ArrowRightLeft, ShieldCheck } from 'lucide-react';
 import type { Carrier, ShipmentSummary, TransportMode } from '../../api/types';
 import { useDelayPrediction, useScenarioSimulation } from '../../api/queries';
@@ -20,6 +10,34 @@ interface ShipmentInspectorProps {
 }
 
 const MODES: TransportMode[] = ['Sea', 'Air', 'Rail', 'Road'];
+
+const FEATURE_LABELS: Record<string, string> = {
+  port_congestion_index: 'Port Congestion',
+  weather_risk_index: 'Weather Risk',
+  warehouse_capacity_utilization_pct: 'Warehouse Util. %',
+  supplier_reliability_score: 'Supplier Reliability',
+  supplier_avg_lead_time_days: 'Supplier Lead Time',
+  carrier_on_time_rate: 'Carrier On-Time Rate',
+  carrier_base_cost_per_kg: 'Carrier Base Rate',
+  sea_x_port_congestion: 'Sea × Port Congestion',
+  combined_partner_risk: 'Combined Partner Risk',
+  cost_per_kg: 'Cost per kg',
+  shipping_cost_usd: 'Shipping Cost',
+  distance_km: 'Route Distance',
+  weight_kg: 'Shipment Weight',
+  order_month: 'Order Month',
+  mode_Sea: 'Mode: Sea',
+  mode_Air: 'Mode: Air',
+  mode_Rail: 'Mode: Rail',
+  mode_Road: 'Mode: Road',
+  tier_Tier_1: 'Supplier: Tier-1',
+  tier_Tier_2: 'Supplier: Tier-2',
+  tier_Tier_3: 'Supplier: Tier-3',
+};
+
+function formatFeatureLabel(raw: string): string {
+  return FEATURE_LABELS[raw] ?? raw.replace(/_/g, ' ');
+}
 
 export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps) {
   const [targetMode, setTargetMode] = useState<TransportMode>('Air');
@@ -54,15 +72,18 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
 
   const pred = predQuery.data;
   const sim = simQuery.data;
-  const shapData = useMemo(
-    () =>
-      (pred?.top_shap_factors ?? []).map((f) => ({
-        name: f.feature.replace(/_/g, ' '),
-        shap: Number(f.shap_value.toFixed(3)),
-        rawVal: f.feature_value,
-      })),
-    [pred]
-  );
+
+  const shapItems = useMemo(() => {
+    const factors = pred?.top_shap_factors ?? [];
+    const maxAbs = Math.max(...factors.map((f) => Math.abs(f.shap_value)), 0.35);
+    return factors.map((f) => ({
+      raw: f.feature,
+      label: formatFeatureLabel(f.feature),
+      value: f.feature_value,
+      shap: f.shap_value,
+      barPct: Math.min(48, Math.max(4, Math.round((Math.abs(f.shap_value) / maxAbs) * 48))),
+    }));
+  }, [pred]);
 
   if (!shipment) {
     return (
@@ -84,10 +105,10 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
   return (
     <div className="space-y-4">
       {/* Delay Risk + TreeSHAP Card */}
-      <div className="bg-panel border border-line rounded-lg p-4 space-y-3.5">
-        <div className="flex items-start justify-between gap-2 pb-3 border-b border-line-subtle">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
+      <div className="bg-panel border border-line rounded-lg p-4 space-y-4">
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-line-subtle">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-semibold text-ink">
                 {shipment.shipment_id}
               </span>
@@ -99,17 +120,17 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted mt-0.5 truncate">
+            <p className="text-xs text-muted truncate" title={`${shipment.supplier_name} -> ${shipment.warehouse_name}`}>
               {shipment.supplier_name} ({shipment.carrier_mode}) &rarr; {shipment.warehouse_name}
             </p>
-            <p className="text-[11px] font-mono text-muted mt-0.5">
+            <p className="text-[11px] font-mono text-muted">
               {shipment.weight_kg.toLocaleString()} kg · {shipment.distance_km.toLocaleString()} km · Base ${shipment.shipping_cost_usd.toLocaleString()}
             </p>
           </div>
 
           <div className="text-right shrink-0">
             <div
-              className={`text-2xl font-bold font-mono tabular-nums ${
+              className={`text-2xl font-bold font-mono tabular-nums leading-none ${
                 pred?.risk_tier === 'high'
                   ? 'text-risk'
                   : pred?.risk_tier === 'medium'
@@ -123,17 +144,24 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
                   ? `${(pred.delay_probability * 100).toFixed(1)}%`
                   : '—'}
             </div>
-            <div className="text-[11px] text-muted">XGBoost Prob.</div>
+            <div className="text-[11px] text-muted mt-1">XGBoost Prob.</div>
           </div>
         </div>
 
-        {/* SHAP Diverging Chart */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <h3 className="text-xs font-semibold text-ink">
-              Top-5 TreeSHAP Risk Drivers
-            </h3>
-            <span className="text-[11px] text-muted">Log-odds impact</span>
+        {/* Clean Zero-Overlap Diverging TreeSHAP Waterfall */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-ink">Top-5 TreeSHAP Drivers</h3>
+            <div className="flex items-center gap-2.5 text-[11px] text-muted">
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-ok" />
+                Reduces
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-xs bg-risk" />
+                Increases
+              </span>
+            </div>
           </div>
 
           {predQuery.isError ? (
@@ -142,54 +170,48 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
               <span>Prediction unavailable: {predQuery.error.message}</span>
             </div>
           ) : predQuery.isLoading ? (
-            <div className="h-44 rounded-md bg-surface animate-pulse" />
+            <div className="space-y-2">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="h-6 rounded bg-surface animate-pulse" />
+              ))}
+            </div>
           ) : (
-            <div className="h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={shapData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
-                >
-                  <XAxis
-                    type="number"
-                    tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
-                    axisLine={{ stroke: 'var(--border-line)' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={142}
-                    tick={{ fontSize: 10, fill: 'var(--text-ink)' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <ReferenceLine x={0} stroke="var(--border-line)" />
-                  <Tooltip
-                    cursor={{ fill: 'var(--bg-elevated)', opacity: 0.4 }}
-                    contentStyle={{
-                      background: 'var(--bg-panel)',
-                      border: '1px solid var(--border-line)',
-                      borderRadius: '6px',
-                      fontSize: '11px',
-                      color: 'var(--text-ink)',
-                    }}
-                    formatter={(value: number) => [
-                      `${value >= 0 ? '+' : ''}${value.toFixed(3)} log-odds`,
-                      'SHAP',
-                    ]}
-                  />
-                  <Bar dataKey="shap" radius={[3, 3, 3, 3]} barSize={14}>
-                    {shapData.map((entry, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={entry.shap >= 0 ? 'var(--status-risk)' : 'var(--status-ok)'}
+            <div className="space-y-2">
+              {shapItems.map((item) => {
+                const increases = item.shap >= 0;
+                return (
+                  <div
+                    key={item.raw}
+                    className="grid grid-cols-12 items-center gap-2 text-[11px]"
+                    title={`${item.raw} = ${item.value} (SHAP ${item.shap >= 0 ? '+' : ''}${item.shap.toFixed(3)})`}
+                  >
+                    <div className="col-span-5 text-ink truncate font-medium">
+                      {item.label}
+                    </div>
+                    <div className="col-span-5 relative h-4 rounded bg-surface border border-line-subtle overflow-hidden">
+                      <div className="absolute top-0 bottom-0 left-1/2 w-px bg-line" />
+                      <div
+                        className={`absolute top-0.5 bottom-0.5 rounded-xs transition-all duration-200 ${
+                          increases ? 'bg-risk' : 'bg-ok'
+                        }`}
+                        style={
+                          increases
+                            ? { left: '50%', width: `${item.barPct}%` }
+                            : { right: '50%', width: `${item.barPct}%` }
+                        }
                       />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                    </div>
+                    <div
+                      className={`col-span-2 text-right font-mono tabular-nums font-medium ${
+                        increases ? 'text-risk' : 'text-ok'
+                      }`}
+                    >
+                      {increases ? '+' : ''}
+                      {item.shap.toFixed(2)}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -197,12 +219,12 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
 
       {/* Inline What-If Rerouting Simulator */}
       <div className="bg-panel border border-line rounded-lg p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
-            <ArrowRightLeft className="w-3.5 h-3.5 text-brand" />
+            <ArrowRightLeft className="w-3.5 h-3.5 text-brand shrink-0" />
             What-If Mode &amp; Carrier Simulator
           </h3>
-          <span className="text-[11px] font-mono text-muted">/api/v1/simulate</span>
+          <span className="text-[11px] font-mono text-muted shrink-0">/api/v1/simulate</span>
         </div>
 
         {/* Mode Buttons */}
@@ -258,8 +280,8 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
           <div className="h-24 rounded-md bg-surface animate-pulse" />
         ) : sim ? (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
                 <div className="text-[11px] text-muted">Alt. Risk</div>
                 <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink">
                   {(sim.alternative.delay_probability * 100).toFixed(1)}%
@@ -274,18 +296,18 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle">
+              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
                 <div className="text-[11px] text-muted">Cost Delta</div>
-                <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink">
+                <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink truncate">
                   {sim.cost_delta_usd >= 0 ? '+$' : '-$'}
                   {Math.abs(Math.round(sim.cost_delta_usd)).toLocaleString()}
                 </div>
-                <div className="text-[11px] font-mono text-muted">
+                <div className="text-[11px] font-mono text-muted truncate">
                   New ${Math.round(sim.alternative.shipping_cost_usd).toLocaleString()}
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle">
+              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
                 <div className="text-[11px] text-muted">Alt. Carrier</div>
                 <div
                   className="mt-1 text-xs font-medium text-ink truncate"
@@ -300,10 +322,10 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
             </div>
 
             {approvalBadge && (
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle space-y-1 text-xs">
-                <div className="flex items-center justify-between gap-2">
+              <div className="p-3 rounded-md bg-surface border border-line-subtle space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-muted">
-                    <ShieldCheck className="w-3.5 h-3.5 text-brand" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-brand shrink-0" />
                     Expedite SOP Gate
                   </span>
                   <span

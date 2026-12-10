@@ -144,7 +144,7 @@ export function ShipmentTable({
             ({filtered.length} shown)
           </span>
         </div>
-        <div className="relative">
+        <div className="relative w-full sm:w-56">
           <Search className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -152,7 +152,7 @@ export function ShipmentTable({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search ID, supplier, hub, mode..."
             aria-label="Filter shipments"
-            className="text-xs pl-8 pr-2.5 py-1.5 rounded-md bg-surface border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand w-56"
+            className="text-xs pl-8 pr-2.5 py-1.5 rounded-md bg-surface border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand w-full"
           />
         </div>
       </div>

@@ -161,26 +161,26 @@ export function App() {
 
         {/* KPI Strip (shown on Control Tower overview) */}
         {activeTab === 'overview' && (
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-5 pt-4">
-            <div className="bg-panel border border-line rounded-lg p-3">
-              <div className="text-[11px] text-muted">High-Congestion Queue</div>
-              <div className="mt-1 flex items-baseline justify-between">
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 px-5 pt-4">
+            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
+              <div className="text-[11px] text-muted truncate">High-Congestion Queue</div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-xl font-semibold font-mono tabular-nums">
                   {counts.high}
                 </span>
-                <span className="text-[11px] font-medium text-risk">
+                <span className="text-[11px] font-medium text-risk truncate">
                   {redAlertShipments} Red (&ge;0.80)
                 </span>
               </div>
             </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3">
-              <div className="text-[11px] text-muted">Observed Delayed (Top {shipments.length})</div>
-              <div className="mt-1 flex items-baseline justify-between">
+            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
+              <div className="text-[11px] text-muted truncate">Observed Delayed (Top {shipments.length})</div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-xl font-semibold font-mono tabular-nums">
                   {delayedInSample}
                 </span>
-                <span className="text-[11px] font-mono text-muted">
+                <span className="text-[11px] font-mono text-muted truncate">
                   {shipments.length > 0
                     ? `${((delayedInSample / shipments.length) * 100).toFixed(0)}% rate`
                     : '—'}
@@ -188,27 +188,27 @@ export function App() {
               </div>
             </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3">
-              <div className="text-[11px] text-muted">Peak Warehouse Util.</div>
-              <div className="mt-1 flex items-baseline justify-between">
+            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
+              <div className="text-[11px] text-muted truncate">Peak Warehouse Util.</div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-xl font-semibold font-mono tabular-nums">
                   {peakWarehouse
                     ? `${peakWarehouse.capacity_utilization_pct.toFixed(1)}%`
                     : '—'}
                 </span>
-                <span className="text-[11px] font-medium text-warn truncate max-w-[115px]">
+                <span className="text-[11px] font-medium text-warn truncate">
                   {peakWarehouse ? peakWarehouse.warehouse_id : '—'}
                 </span>
               </div>
             </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3">
-              <div className="text-[11px] text-muted">Active Carrier Catalog</div>
-              <div className="mt-1 flex items-baseline justify-between">
+            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
+              <div className="text-[11px] text-muted truncate">Active Carrier Catalog</div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-xl font-semibold font-mono tabular-nums">
                   {carriers.length}
                 </span>
-                <span className="text-[11px] text-ok">Air · Sea · Rail · Road</span>
+                <span className="text-[11px] text-ok truncate">Air · Sea · Rail · Road</span>
               </div>
             </div>
           </section>

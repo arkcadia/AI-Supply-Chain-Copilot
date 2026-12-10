@@ -81,7 +81,7 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="w-60 shrink-0 bg-sidebar border-r border-line flex flex-col justify-between p-3.5 select-none">
+    <aside className="w-56 shrink-0 bg-sidebar border-r border-line flex flex-col justify-between p-3.5 select-none">
       <div className="space-y-5">
         {/* Brand Header */}
         <div className="flex items-center justify-between gap-2 px-1">
