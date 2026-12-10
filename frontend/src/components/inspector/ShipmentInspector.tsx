@@ -52,14 +52,6 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
 
   const simQuery = useScenarioSimulation(simInput);
 
-  if (!shipment) {
-    return (
-      <div className="bg-panel border border-line rounded-lg p-6 text-xs text-muted text-center">
-        Select a shipment from the corridor map or queue to inspect live XGBoost + TreeSHAP risk drivers and run What-If rerouting.
-      </div>
-    );
-  }
-
   const pred = predQuery.data;
   const sim = simQuery.data;
   const shapData = useMemo(
@@ -71,6 +63,14 @@ export function ShipmentInspector({ shipment, carriers }: ShipmentInspectorProps
       })),
     [pred]
   );
+
+  if (!shipment) {
+    return (
+      <div className="bg-panel border border-line rounded-lg p-6 text-xs text-muted text-center">
+        Select a shipment from the corridor map or queue to inspect live XGBoost + TreeSHAP risk drivers and run What-If rerouting.
+      </div>
+    );
+  }
 
   const tierTone =
     pred?.risk_tier === 'high'
