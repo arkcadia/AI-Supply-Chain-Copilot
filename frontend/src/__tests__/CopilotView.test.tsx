@@ -1,0 +1,88 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../api/client';
+import { CopilotView } from '../components/copilot/CopilotView';
+
+function renderWithQuery(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+describe('CopilotView & MCP Audit Drawer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('executes a prompt and populates Tool Trace, Read-Only SQL, and RAG Citations tabs', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'chat').mockResolvedValueOnce({
+      answer: 'Shenzhen Volta Components carries a 2.0% daily late penalty after 48h.',
+      tools_invoked: ['query_supply_chain_sql', 'search_supply_chain_docs'],
+      tool_trace: [
+        {
+          tool_name: 'query_supply_chain_sql',
+          arguments: { sql: 'SELECT * FROM shipments LIMIT 5' },
+          status: 'ok',
+          summary: 'Returned 5 delayed shipments.',
+        },
+        {
+          tool_name: 'search_supply_chain_docs',
+          arguments: { query: 'Shenzhen Volta SLA penalty' },
+          status: 'ok',
+          summary: 'Matched sla_shenzhen_volta.md (score 0.94).',
+        },
+      ],
+      sql_executed: 'SELECT shipment_id FROM shipments WHERE is_delayed = TRUE LIMIT 5;',
+      citations: ['sla_shenzhen_volta.md', 'playbook_port_congestion.md'],
+      latency_ms: 412.4,
+    });
+
+    renderWithQuery(<CopilotView />);
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /What is the late delivery penalty clause/i,
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/2\.0% daily late penalty after 48h/i)
+      ).toBeInTheDocument();
+    });
+
+    // Tool Trace tab (default)
+    expect(screen.getByText(/1\. query_supply_chain_sql/i)).toBeInTheDocument();
+    expect(screen.getByText(/Returned 5 delayed shipments/i)).toBeInTheDocument();
+
+    // Switch to Read-Only SQL tab
+    await user.click(screen.getByRole('button', { name: /Read-Only SQL/i }));
+    expect(
+      screen.getByText(/SELECT shipment_id FROM shipments WHERE is_delayed = TRUE LIMIT 5;/i)
+    ).toBeInTheDocument();
+
+    // Switch to RAG Citations tab
+    await user.click(screen.getByRole('button', { name: /RAG Citations/i }));
+    expect(screen.getByText('sla_shenzhen_volta.md')).toBeInTheDocument();
+    expect(screen.getByText('playbook_port_congestion.md')).toBeInTheDocument();
+  });
+
+  it('pre-fills the composer when initialPrompt is supplied from Control Tower', async () => {
+    const onConsume = vi.fn();
+    renderWithQuery(
+      <CopilotView
+        initialPrompt="Analyze shipment SHP-00055 SLA and port congestion actions"
+        onConsumeInitialPrompt={onConsume}
+      />
+    );
+
+    const input = screen.getByPlaceholderText(/Ask SQL analytics/i) as HTMLInputElement;
+    expect(input.value).toBe('Analyze shipment SHP-00055 SLA and port congestion actions');
+    expect(screen.getByText(/Pre-filled from Control Tower/i)).toBeInTheDocument();
+    expect(onConsume).toHaveBeenCalledTimes(1);
+  });
+});

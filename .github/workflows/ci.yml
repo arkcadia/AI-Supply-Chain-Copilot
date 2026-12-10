@@ -45,3 +45,30 @@ jobs:
 
       - name: Validate Docker Compose Manifest
         run: docker compose config --quiet
+
+  frontend-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit & component tests
+        run: npm test
+
+      - name: Typecheck and build Control Tower UI
+        run: npm run build

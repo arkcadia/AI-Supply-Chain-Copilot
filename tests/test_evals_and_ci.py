@@ -57,3 +57,10 @@ def test_github_actions_ci_workflow_is_valid() -> None:
     assert "src.ml.train" in commands
     assert "evals.run_benchmark" in commands
     assert "docker compose config" in commands
+
+    assert "frontend-ci" in workflow["jobs"]
+    fe_steps = workflow["jobs"]["frontend-ci"]["steps"]
+    fe_commands = "\n".join(str(step.get("run", "")) for step in fe_steps)
+    assert "npm ci" in fe_commands
+    assert "npm test" in fe_commands
+    assert "npm run build" in fe_commands
