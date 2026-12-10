@@ -1,6 +1,7 @@
 """FastAPI application factory, health check, and versioned API routers."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.chat import router as chat_router
 from src.api.routes.predict import router as predict_router
@@ -24,6 +25,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "FastMCP guardrailed tools, LangGraph orchestration, and pgvector RAG."
         ),
     )
+
+    if cfg.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cfg.cors_origin_list,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["*"],
+        )
 
     app.include_router(predict_router)
     app.include_router(chat_router)

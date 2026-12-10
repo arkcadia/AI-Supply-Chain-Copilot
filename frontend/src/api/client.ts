@@ -1,0 +1,84 @@
+import type {
+  Carrier,
+  ChatRequest,
+  ChatResponse,
+  DelayPrediction,
+  HealthResponse,
+  ModelInfoResponse,
+  ShipmentFeatures,
+  ShipmentSummary,
+  SimulateScenarioInput,
+  SimulationResult,
+  WarehouseSummary,
+} from './types';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+
+export class APIError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'APIError';
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body?.detail) detail = body.detail;
+    } catch {
+      // Fallback to status text when response is not JSON.
+    }
+    throw new APIError(`${res.status} ${detail}`, res.status);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const apiClient = {
+  health(checkDb = true): Promise<HealthResponse> {
+    return request<HealthResponse>(`/health?check_db=${String(checkDb)}`);
+  },
+  modelInfo(): Promise<ModelInfoResponse> {
+    return request<ModelInfoResponse>('/api/v1/model/info');
+  },
+  listShipments(limit = 60): Promise<ShipmentSummary[]> {
+    return request<ShipmentSummary[]>(`/api/v1/shipments?limit=${limit}`);
+  },
+  listCarriers(): Promise<Carrier[]> {
+    return request<Carrier[]>('/api/v1/carriers');
+  },
+  listWarehouses(): Promise<WarehouseSummary[]> {
+    return request<WarehouseSummary[]>('/api/v1/warehouses');
+  },
+  predict(features: ShipmentFeatures): Promise<DelayPrediction> {
+    return request<DelayPrediction>('/api/v1/predict', {
+      method: 'POST',
+      body: JSON.stringify(features),
+    });
+  },
+  simulate(payload: SimulateScenarioInput): Promise<SimulationResult> {
+    return request<SimulationResult>('/api/v1/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  chat(payload: ChatRequest): Promise<ChatResponse> {
+    return request<ChatResponse>('/api/v1/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+};

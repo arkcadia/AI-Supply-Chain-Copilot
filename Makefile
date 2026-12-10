@@ -1,4 +1,4 @@
-.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui clean
+.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui run-web clean
 
 UV ?= uv
 
@@ -41,6 +41,9 @@ run-api:
 
 run-ui:
 	$(UV) run streamlit run ui/app.py --server.port 8501
+
+run-web:
+	cd frontend && npm run dev
 
 clean:
 	rm -rf .pytest_cache .ruff_cache mlruns mlartifacts models/*.joblib models/*.json

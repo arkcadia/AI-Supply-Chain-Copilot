@@ -130,6 +130,17 @@ services:
       api:
         condition: service_started
 
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sc-copilot-web
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_started
+
 volumes:
   postgres_data:
   mlflow_data:
