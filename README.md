@@ -12,14 +12,15 @@ AI Supply Chain Copilot is a local-first supply chain analytics and decision-sup
 
 ```text
 +-------------------------------------------------------------------+
-|                        Streamlit Web UI                           |
-|   (Copilot Chat | Delay Risk & SHAP Inspector | What-If Sim)      |
+|      React Control Tower UI (:3000)  |  Streamlit Web UI (:8501)  |
+|  (Corridor Map | SHAP + Stress-Test | What-If | Copilot & Audit)  |
 +---------------------------------+---------------------------------+
-                                  | HTTP/REST (thin client only)
+                                  | HTTP/REST (thin clients only)
                                   v
 +-------------------------------------------------------------------+
 |                     FastAPI Gateway Service                       |
 |  /health | /api/v1/predict | /api/v1/chat | /api/v1/simulate      |
+|  /api/v1/shipments | /api/v1/carriers | /api/v1/warehouses        |
 +-------------------+-----------------------------+-----------------+
                     |                             |
                     | Direct ML Inference         | LangGraph StateGraph
@@ -59,7 +60,7 @@ Text-to-SQL queries go through two independent enforcement layers before touchin
 
 ### Service boundaries and schema validation
 
-Pydantic v2 models validate every FastAPI request/response and every FastMCP tool boundary. The Streamlit frontend (`ui/app.py`, `ui/api_client.py`) talks only to FastAPI over HTTP; an AST import test in `tests/test_ui_and_docs.py` verifies that `ui/` never imports SQLAlchemy, ML, or agent packages directly.
+Pydantic v2 models validate every FastAPI request/response and every FastMCP tool boundary. Both frontends — the React Operations Control Tower (`frontend/`) and the Streamlit UI (`ui/app.py`, `ui/api_client.py`) — communicate exclusively with FastAPI over HTTP; an AST import test in `tests/test_ui_and_docs.py` verifies that `ui/` never imports SQLAlchemy, ML, or agent packages directly.
 
 ### Tabular ML, explainability, and RAG
 
@@ -67,7 +68,7 @@ A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relatio
 
 ### Agent orchestration and non-regression testing
 
-The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), and `docker compose config`.
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), `docker compose config`, and a Node 22 `frontend-ci` job (`vitest` + TypeScript/Vite build).
 
 ## API and MCP surface
 
@@ -80,8 +81,9 @@ The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server
 | `/api/v1/model/info` | `GET` | Active model version, feature columns, and logged training metrics |
 | `/api/v1/chat` | `POST` | Run the LangGraph copilot and return answer, SQL, citations, and tool trace |
 | `/api/v1/simulate` | `POST` | Compare baseline vs. alternative carrier/mode cost, delay risk, and SOP approval tier |
-| `/api/v1/shipments` | `GET` | Read-only shipment summaries for UI selectors |
+| `/api/v1/shipments` | `GET` | Read-only shipment summaries with origin country & destination hub metadata |
 | `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
+| `/api/v1/warehouses` | `GET` | Read-only warehouse capacity utilization, shipment counts, and congestion aggregates |
 
 ### FastMCP tools
 
@@ -100,7 +102,7 @@ Requires Docker and Docker Compose v2. No external API keys are needed.
 # 1. Copy local-first environment defaults
 cp .env.example .env
 
-# 2. Build and start PostgreSQL+pgvector, MLflow, Ollama, FastMCP, FastAPI, and Streamlit
+# 2. Build and start PostgreSQL+pgvector, MLflow, Ollama, FastMCP, FastAPI, Control Tower Web UI, and Streamlit
 docker compose up --build -d
 
 # 3. Seed PostgreSQL + pgvector docs, train the XGBoost model, and pull the local Ollama model
@@ -112,6 +114,7 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
+| Control Tower Web UI | `http://localhost:3000` | React Operations Control Tower (Corridor Map, TreeSHAP + Stress-Test, What-If, Warehouses, Copilot & MCP Audit) |
 | Streamlit UI | `http://localhost:8501` | Copilot Chat, Delay Risk & SHAP Inspector, What-If Simulator |
 | FastAPI Docs | `http://localhost:8000/docs` | OpenAPI / Swagger gateway |
 | FastMCP Server | `http://localhost:8001/sse` | MCP tool server (SSE transport) |
@@ -121,10 +124,14 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 ```bash
 uv sync --extra dev          # Install runtime and dev dependencies
+make seed                    # Seed local relational DB + RAG embeddings
 make train                   # Train XGBoost and log to local MLflow SQLite backend
 make eval                    # Run 18-case non-regression benchmark (mock mode)
 make lint                    # Run ruff check .
 make test                    # Run full pytest suite (42 tests)
+make run-api                 # Start FastAPI gateway on http://localhost:8000
+make run-web                 # Start React Control Tower dev server on http://localhost:5173
+cd frontend && npm test && npm run build  # Run Vitest suite and production build
 ```
 
 To use an OpenAI-compatible provider instead of Ollama, set `LLM_PROVIDER=openai`, `OPENAI_API_BASE`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `.env`.
@@ -165,6 +172,9 @@ AI-Supply-Chain-Copilot/
 │   ├── mcp_server/               # FastMCP server, 4 Pydantic tools, sqlglot AST guardrail
 │   ├── agent/                    # LangGraph StateGraph, Ollama/OpenAI client, MCP adapters
 │   └── api/                      # FastAPI gateway (/health, /predict, /chat, /simulate)
+├── frontend/
+│   ├── Dockerfile                # Multi-stage Vite build -> Nginx reverse proxy (:3000)
+│   └── src/                      # React 19 + TS Control Tower (Map, SHAP, What-If, Copilot)
 ├── ui/
 │   ├── api_client.py             # Thin REST client calling FastAPI exclusively
 │   └── app.py                    # 3-tab Streamlit web interface
