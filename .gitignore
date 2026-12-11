@@ -38,5 +38,6 @@ evals/latest_report.md
 frontend/node_modules/
 frontend/dist/
 
-# Local knowledge graph cache/output
+# Local knowledge graph & design tool caches
 graphify-out/
+.superdesign/

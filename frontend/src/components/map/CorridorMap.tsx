@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { geoNaturalEarth1, geoPath } from 'd3-geo';
+import { geoGraticule, geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
@@ -28,11 +28,10 @@ interface CorridorArc {
 }
 
 const WIDTH = 820;
-const HEIGHT = 340;
+const HEIGHT = 320;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3.6;
 
-// Compute Natural Earth projection & static country SVG paths once at module load
 const STATIC_GEO = (() => {
   const topo = worldData as unknown as Topology<{
     countries: GeometryCollection;
@@ -40,32 +39,41 @@ const STATIC_GEO = (() => {
   const fc = feature(topo, topo.objects.countries);
   const projection = geoNaturalEarth1().fitExtent(
     [
-      [22, 18],
-      [WIDTH - 22, HEIGHT - 18],
+      [20, 14],
+      [WIDTH - 20, HEIGHT - 14],
     ],
     fc
   );
   const pathGen = geoPath(projection);
+  const graticuleD = pathGen(geoGraticule().step([30, 30])()) ?? '';
   const countryPaths = fc.features
     .map((feat, idx) => ({
       key: String(feat.id ?? idx),
       d: pathGen(feat) ?? '',
     }))
     .filter((item) => item.d.length > 0);
-  return { projection, countryPaths };
+  return { projection, graticuleD, countryPaths };
 })();
 
-/** Static base map memoized so hovering/panning/zooming never re-renders 177 country paths. */
 const WorldBaseLayer = memo(function WorldBaseLayer() {
   return (
     <g>
+      {STATIC_GEO.graticuleD && (
+        <path
+          d={STATIC_GEO.graticuleD}
+          fill="none"
+          stroke="var(--map-grid)"
+          strokeWidth={0.7}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
       {STATIC_GEO.countryPaths.map((c) => (
         <path
           key={c.key}
           d={c.d}
-          fill="var(--bg-elevated)"
-          stroke="var(--border-line)"
-          strokeWidth={0.55}
+          fill="var(--map-land)"
+          stroke="var(--map-land-stroke)"
+          strokeWidth={0.7}
           vectorEffect="non-scaling-stroke"
         />
       ))}
@@ -77,7 +85,7 @@ function buildCurvedPath(p1: [number, number], p2: [number, number]): string {
   const dx = p2[0] - p1[0];
   const dy = p2[1] - p1[1];
   const dist = Math.hypot(dx, dy);
-  const lift = Math.min(62, Math.max(18, dist * 0.2));
+  const lift = Math.min(58, Math.max(18, dist * 0.2));
   const mx = (p1[0] + p2[0]) / 2;
   const my = (p1[1] + p2[1]) / 2 - lift;
   return `M ${p1[0].toFixed(1)} ${p1[1].toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
@@ -101,7 +109,6 @@ export function CorridorMap({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragStart = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
 
-  // Deduplicate by origin->destination corridor (max 12 lanes) so arcs stay readable & never turn to spaghetti
   const arcs = useMemo<CorridorArc[]>(() => {
     const seenLanes = new Set<string>();
     const result: CorridorArc[] = [];
@@ -139,7 +146,6 @@ export function CorridorMap({
       if (result.length >= 12) break;
     }
 
-    // Draw selected corridor last so it renders cleanly on top
     return result.sort((a, b) => {
       if (a.shipment.shipment_id === selectedShipmentId) return 1;
       if (b.shipment.shipment_id === selectedShipmentId) return -1;
@@ -180,7 +186,6 @@ export function CorridorMap({
     });
   }
 
-  // Non-passive pinch/ctrl-wheel zoom so normal page scroll is never hijacked
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -219,72 +224,79 @@ export function CorridorMap({
   const invScale = 1 / transform.scale;
 
   return (
-    <div className="bg-panel border border-line rounded-lg overflow-hidden">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-xs font-semibold text-ink">
-            Global Trade Corridors &amp; Hub Congestion
+    <section className="bg-panel flex flex-col shrink-0">
+      {/* Foundry Gaia Section Bar */}
+      <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
+            Network Corridors
           </h2>
-          <p className="text-[11px] text-muted">
-            Top {arcs.length} distinct lanes · Drag to pan, zoom in, or click any route to inspect
-          </p>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted tabular-nums">
+            {arcs.length} LANES
+          </span>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-muted shrink-0">
+
+        <div className="flex items-center gap-3.5 text-[11px] text-muted">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-risk" />
-            High
+            <span className="w-1.5 h-1.5 rounded-full bg-risk" />
+            Critical
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-warn" />
-            Amber
+            <span className="w-1.5 h-1.5 rounded-full bg-warn" />
+            Elevated
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-ok" />
-            Normal
+            <span className="w-1.5 h-1.5 rounded-full bg-ok" />
+            Nominal
           </span>
         </div>
       </div>
 
-      {/* Interactive SVG Map Viewport */}
+      {/* Gaia Map Viewport */}
       <div
         ref={viewportRef}
-        className="relative w-full bg-surface overflow-hidden select-none"
+        style={{ backgroundColor: 'var(--map-ocean)' }}
+        className="relative w-full h-[250px] xl:h-[268px] border-b border-line-subtle overflow-hidden select-none flex items-center justify-center"
       >
-        {/* Floating Zoom Controls */}
-        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 bg-panel/90 backdrop-blur border border-line rounded-md p-1 shadow-sm">
+        {/* Top-Right Blueprint Zoom Controls */}
+        <div className="absolute top-2.5 right-2.5 z-10 flex items-center bg-panel/95 border border-line rounded-[3px] divide-x divide-line">
           <button
             type="button"
             onClick={() => zoomBy(0.4)}
             title="Zoom in"
             aria-label="Zoom in"
-            className="p-1 rounded hover:bg-elevated text-muted hover:text-ink cursor-pointer"
+            className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3 h-3" />
           </button>
           <button
             type="button"
             onClick={() => zoomBy(-0.4)}
             title="Zoom out"
             aria-label="Zoom out"
-            className="p-1 rounded hover:bg-elevated text-muted hover:text-ink cursor-pointer"
+            className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
           >
-            <Minus className="w-3.5 h-3.5" />
+            <Minus className="w-3 h-3" />
           </button>
           <button
             type="button"
             onClick={() => setTransform({ scale: 1, x: 0, y: 0 })}
-            title="Reset map view"
-            aria-label="Reset map view"
-            className="p-1 rounded hover:bg-elevated text-muted hover:text-ink cursor-pointer"
+            title="Reset view"
+            aria-label="Reset view"
+            className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
           >
-            <LocateFixed className="w-3.5 h-3.5" />
+            <LocateFixed className="w-3 h-3" />
           </button>
+        </div>
+
+        {/* Bottom-Left Subtle Projection Coordinate Stamp */}
+        <div className="absolute bottom-2 left-2.5 z-10 pointer-events-none font-mono text-[9px] uppercase tracking-wider text-muted/70">
+          NATURAL EARTH · {transform.scale.toFixed(1)}X
         </div>
 
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className={`w-full h-auto block ${
+          className={`w-full h-full block ${
             transform.scale > 1
               ? dragging
                 ? 'cursor-grabbing'
@@ -308,7 +320,7 @@ export function CorridorMap({
           >
             <WorldBaseLayer />
 
-            {/* Background Corridor Arcs */}
+            {/* Active Freight Corridors */}
             <g>
               {arcs.map((arc) => {
                 const isSelected = arc.shipment.shipment_id === selectedShipmentId;
@@ -316,7 +328,6 @@ export function CorridorMap({
                 const emphasized = isSelected || isHovered;
                 return (
                   <g key={arc.shipment.shipment_id}>
-                    {/* Generous invisible hit target for smooth hover/click */}
                     <path
                       data-corridor-hit="true"
                       d={arc.pathD}
@@ -328,35 +339,42 @@ export function CorridorMap({
                       onMouseLeave={() => setHoveredId(null)}
                       onClick={() => onSelectShipment(arc.shipment.shipment_id)}
                     />
-                    {/* Visible path */}
                     <path
                       d={arc.pathD}
                       fill="none"
-                      stroke={isSelected ? 'var(--accent-brand)' : riskStroke(arc.risk)}
-                      strokeWidth={(isSelected ? 2.6 : isHovered ? 2.2 : 1.2) * invScale}
-                      opacity={isSelected ? 1 : isHovered ? 0.95 : 0.28}
-                      className={`pointer-events-none transition-opacity duration-150 ${
-                        isSelected ? 'corridor-flow-active' : ''
-                      }`}
+                      stroke={isSelected ? 'var(--accent-route)' : riskStroke(arc.risk)}
+                      strokeWidth={(isSelected ? 2.2 : isHovered ? 1.9 : 1.1) * invScale}
+                      opacity={isSelected ? 0.98 : isHovered ? 0.92 : 0.32}
+                      className={`pointer-events-none ${isSelected ? 'corridor-flow-active' : ''}`}
+                      style={{ transition: 'opacity 140ms ease-out' }}
                     />
-                    {/* Origin dot for active/hovered route */}
                     {emphasized && (
-                      <circle
-                        cx={arc.originPt[0]}
-                        cy={arc.originPt[1]}
-                        r={3.8 * invScale}
-                        fill="var(--accent-brand)"
-                        stroke="var(--bg-panel)"
-                        strokeWidth={1.5 * invScale}
-                        className="pointer-events-none"
-                      />
+                      <g className="pointer-events-none">
+                        <circle
+                          cx={arc.originPt[0]}
+                          cy={arc.originPt[1]}
+                          r={6.2 * invScale}
+                          fill="none"
+                          stroke="var(--accent-route)"
+                          strokeWidth={1 * invScale}
+                          opacity={0.55}
+                        />
+                        <circle
+                          cx={arc.originPt[0]}
+                          cy={arc.originPt[1]}
+                          r={2.8 * invScale}
+                          fill="var(--accent-route)"
+                          stroke="var(--map-ocean)"
+                          strokeWidth={1.2 * invScale}
+                        />
+                      </g>
                     )}
                   </g>
                 );
               })}
             </g>
 
-            {/* Warehouse Hub Markers with non-overlapping anchored callouts */}
+            {/* Ontology Hub Nodes */}
             <g>
               {Object.values(WAREHOUSE_COORDS).map((hub) => {
                 const pos = STATIC_GEO.projection(hub.coords);
@@ -372,7 +390,7 @@ export function CorridorMap({
 
                 const lx = hub.labelDx * invScale;
                 const ly = hub.labelDy * invScale;
-                const r = (util >= 90 ? 5.2 : 4.2) * invScale;
+                const r = (util >= 90 ? 4.4 : 3.6) * invScale;
 
                 return (
                   <g
@@ -380,30 +398,30 @@ export function CorridorMap({
                     transform={`translate(${pos[0]}, ${pos[1]})`}
                     className="pointer-events-none"
                   >
-                    {/* Subtle leader line separating dot from label */}
                     <line
                       x1={0}
                       y1={0}
                       x2={lx * 0.72}
                       y2={ly * 0.72}
                       stroke="var(--border-line)"
-                      strokeWidth={0.9 * invScale}
+                      strokeWidth={0.85 * invScale}
                     />
                     <circle
                       r={r}
                       fill={fill}
-                      stroke="var(--bg-panel)"
-                      strokeWidth={1.6 * invScale}
+                      stroke="var(--map-ocean)"
+                      strokeWidth={1.5 * invScale}
                     />
                     <text
                       x={lx}
                       y={ly}
                       textAnchor={hub.textAnchor}
-                      fontSize={10 * invScale}
+                      fontSize={9.5 * invScale}
                       fontWeight={600}
+                      fontFamily="JetBrains Mono, ui-monospace, monospace"
                       fill="var(--text-ink)"
-                      stroke="var(--bg-surface)"
-                      strokeWidth={3.5 * invScale}
+                      stroke="var(--map-ocean)"
+                      strokeWidth={3.6 * invScale}
                       paintOrder="stroke"
                     >
                       {hub.label}
@@ -417,29 +435,32 @@ export function CorridorMap({
         </svg>
       </div>
 
-      {/* Dedicated Non-Overlapping Corridor Readout Footer */}
-      <div className="px-4 py-2 border-t border-line-subtle bg-sidebar/60 flex flex-wrap items-center justify-between gap-2 text-[11px] min-h-[34px]">
+      {/* Telemetry Readout Footer */}
+      <div className="px-4 py-2 bg-well flex flex-wrap items-center justify-between gap-2 text-[11px] min-h-[34px]">
         {activeArc ? (
           <>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="px-1.5 py-0.5 rounded bg-panel border border-line font-mono font-semibold text-brand shrink-0">
+              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">
                 {activeArc.shipment.shipment_id}
               </span>
-              <span className="text-ink truncate">
-                {activeArc.shipment.supplier_name} ({activeArc.shipment.carrier_mode}) &rarr;{' '}
+              <span className="text-ink font-medium truncate">
+                {activeArc.shipment.supplier_name}
+              </span>
+              <span className="text-muted shrink-0">&rarr;</span>
+              <span className="text-muted truncate">
                 {activeArc.shipment.warehouse_name}
               </span>
             </div>
-            <div className="flex items-center gap-3 font-mono text-muted shrink-0">
-              <span>Port {activeArc.shipment.port_congestion_index.toFixed(2)}</span>
-              <span>Weather {activeArc.shipment.weather_risk_index.toFixed(2)}</span>
-              <span>{hoveredArc ? 'Hovering' : 'Selected'}</span>
+            <div className="flex items-center gap-3 font-mono tabular-nums text-[10px] text-muted shrink-0">
+              <span className="uppercase">{activeArc.shipment.carrier_mode}</span>
+              <span>PORT {activeArc.shipment.port_congestion_index.toFixed(2)}</span>
+              <span>WX {activeArc.shipment.weather_risk_index.toFixed(2)}</span>
             </div>
           </>
         ) : (
-          <span className="text-muted">Hover or click any corridor arc to inspect live risk</span>
+          <span className="text-muted">Select a corridor to inspect object telemetry</span>
         )}
       </div>
-    </div>
+    </section>
   );
 }

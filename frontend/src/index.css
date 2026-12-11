@@ -5,59 +5,154 @@
   --color-panel: var(--bg-panel);
   --color-sidebar: var(--bg-sidebar);
   --color-elevated: var(--bg-elevated);
+  --color-well: var(--bg-well);
   --color-line: var(--border-line);
   --color-line-subtle: var(--border-subtle);
   --color-ink: var(--text-ink);
   --color-muted: var(--text-muted);
   --color-brand: var(--accent-brand);
+  --color-brand-soft: var(--accent-brand-soft);
+  --color-brand-text: var(--accent-brand-text);
   --color-brand-ink: var(--accent-brand-ink);
   --color-ok: var(--status-ok);
   --color-warn: var(--status-warn);
   --color-risk: var(--status-risk);
+  --color-aip: var(--accent-aip);
 }
 
+/* Palantir Foundry / BlueprintJS Light Mode */
 :root {
-  --bg-surface: #f4f6f9;
+  --bg-surface: #edeff2;
   --bg-panel: #ffffff;
-  --bg-sidebar: #eef1f6;
-  --bg-elevated: #e8edf4;
-  --border-line: #d4dce7;
-  --border-subtle: #e5ebf3;
-  --text-ink: #0f172a;
-  --text-muted: #526075;
-  --accent-brand: #0284c7;
+  --bg-sidebar: #f6f7f9;
+  --bg-elevated: #e5e8eb;
+  --bg-well: #f6f7f9;
+  --border-line: #cfd6de;
+  --border-subtle: #e5e8eb;
+  --text-ink: #1c2127;
+  --text-muted: #5f6b7c;
+  --accent-brand: #215db0;
+  --accent-brand-soft: rgba(33, 93, 176, 0.10);
+  --accent-brand-text: #184a90;
   --accent-brand-ink: #ffffff;
-  --status-ok: #059669;
-  --status-warn: #d97706;
-  --status-risk: #dc2626;
+  --accent-route: #215db0;
+  --accent-aip: #634dbf;
+  --status-ok: #238551;
+  --status-warn: #c87619;
+  --status-risk: #cd4246;
+  --map-ocean: #e4e9ef;
+  --map-land: #f6f7f9;
+  --map-land-stroke: #c5ced9;
+  --map-grid: rgba(95, 107, 124, 0.14);
 }
 
+/* Palantir Foundry / BlueprintJS Dark Mode (Default) */
 .dark {
-  --bg-surface: #0b0f14;
-  --bg-panel: #111720;
-  --bg-sidebar: #0e131b;
-  --bg-elevated: #18212e;
-  --border-line: #243040;
-  --border-subtle: #1b2533;
-  --text-ink: #e7edf5;
-  --text-muted: #8a9bb2;
-  --accent-brand: #38bdf8;
-  --accent-brand-ink: #07131d;
-  --status-ok: #10b981;
-  --status-warn: #f59e0b;
-  --status-risk: #ef4444;
+  --bg-surface: #111418;
+  --bg-panel: #1c2127;
+  --bg-sidebar: #161a1f;
+  --bg-elevated: #252a31;
+  --bg-well: #15191e;
+  --border-line: #2f343c;
+  --border-subtle: #242930;
+  --text-ink: #f6f7f9;
+  --text-muted: #8f99a8;
+  --accent-brand: #2d72d2;
+  --accent-brand-soft: rgba(45, 114, 210, 0.18);
+  --accent-brand-text: #8abbff;
+  --accent-brand-ink: #ffffff;
+  --accent-route: #4c90f0;
+  --accent-aip: #9179f2;
+  --status-ok: #32a467;
+  --status-warn: #ec9a3c;
+  --status-risk: #e76a6e;
+  --map-ocean: #0d1116;
+  --map-land: #1b222b;
+  --map-land-stroke: #2c3542;
+  --map-grid: rgba(143, 153, 168, 0.09);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+code,
+pre,
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Precision Blueprint micro-interaction */
+.ui-btn {
+  transition-property: background-color, border-color, color, transform, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ui-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Blueprint precision range slider */
+input[type="range"].clean-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border-line);
+  outline: none;
+}
+
+input[type="range"].clean-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent-route);
+  border: 1px solid var(--bg-panel);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+input[type="range"].clean-range::-moz-range-thumb {
+  width: 11px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent-route);
+  border: 1px solid var(--bg-panel);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+/* Subtle dense scrollbars for dark operational panes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-line) transparent;
 }
 
 @keyframes corridor-flow {
@@ -77,5 +172,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .corridor-flow-active {
     animation: none;
+  }
+  .ui-btn {
+    transition: none;
   }
 }

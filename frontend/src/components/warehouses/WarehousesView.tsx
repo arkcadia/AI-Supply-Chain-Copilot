@@ -1,6 +1,7 @@
 import {
   Bar,
   BarChart,
+  CartesianGrid,
   Cell,
   ReferenceLine,
   ResponsiveContainer,
@@ -8,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { ArrowUpRight } from 'lucide-react';
 import type { WarehouseSummary } from '../../api/types';
 import { WAREHOUSE_COORDS } from '../../lib/geo';
 
@@ -19,13 +21,22 @@ interface WarehousesViewProps {
 export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
   if (isLoading) {
     return (
-      <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-40 rounded-lg bg-panel border border-line animate-pulse" />
+          <div key={i} className="h-36 rounded-[3px] bg-panel border border-line animate-pulse" />
         ))}
       </div>
     );
   }
+
+  const overflowCount = warehouses.filter((w) => w.capacity_utilization_pct >= 90).length;
+  const alertCount = warehouses.filter(
+    (w) => w.capacity_utilization_pct >= 85 && w.capacity_utilization_pct < 90
+  ).length;
+  const avgUtil =
+    warehouses.length > 0
+      ? warehouses.reduce((acc, w) => acc + w.capacity_utilization_pct, 0) / warehouses.length
+      : 0;
 
   const chartData = warehouses.map((w) => ({
     id: w.warehouse_id,
@@ -34,33 +45,74 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
   }));
 
   return (
-    <div className="p-5 space-y-5">
-      {/* Utilization Comparison Bar Chart */}
-      <div className="bg-panel border border-line rounded-lg p-4 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-semibold text-ink">
-              Global Warehouse Capacity Utilization (%)
-            </h2>
-            <p className="text-[11px] text-muted">
-              Policy thresholds from policy_warehouse_capacity_overflow.md: Amber &ge;85% · Overflow Divert &ge;90%
-            </p>
+    <div className="divide-y divide-line">
+      {/* Telemetry Strip */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 bg-panel divide-y lg:divide-y-0 divide-x divide-line">
+        <div className="px-4 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Hub Objects
           </div>
-          <span className="text-[11px] font-mono text-muted">GET /api/v1/warehouses</span>
+          <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-ink">
+            {warehouses.length}
+          </div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Overflow (&ge;90%)
+          </div>
+          <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-risk">
+            {overflowCount}
+          </div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Alert (85–89%)
+          </div>
+          <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-warn">
+            {alertCount}
+          </div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Network Avg Load
+          </div>
+          <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-ink">
+            {avgUtil.toFixed(1)}%
+          </div>
+        </div>
+      </section>
+
+      {/* Capacity Telemetry Chart */}
+      <section className="bg-panel">
+        <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
+            Hub Capacity Utilization Telemetry
+          </h2>
+          <div className="flex items-center gap-4 text-[11px] font-mono text-muted">
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-warn" />
+              ALERT &ge;85%
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-risk" />
+              OVERFLOW &ge;90%
+            </span>
+          </div>
         </div>
 
-        <div className="h-52 w-full">
+        <div className="p-4 h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 12, right: 20, left: 0, bottom: 4 }}>
+            <BarChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
+              <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
               <XAxis
                 dataKey="id"
-                tick={{ fontSize: 11, fill: 'var(--text-ink)' }}
+                tick={{ fontSize: 11, fill: 'var(--text-ink)', fontFamily: 'JetBrains Mono, monospace' }}
                 axisLine={{ stroke: 'var(--border-line)' }}
                 tickLine={false}
               />
               <YAxis
                 domain={[0, 100]}
-                tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
+                tick={{ fontSize: 10, fill: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}
                 axisLine={false}
                 tickLine={false}
                 unit="%"
@@ -68,17 +120,17 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
               <ReferenceLine y={85} stroke="var(--status-warn)" strokeDasharray="3 3" />
               <ReferenceLine y={90} stroke="var(--status-risk)" strokeDasharray="3 3" />
               <Tooltip
-                cursor={{ fill: 'var(--bg-elevated)', opacity: 0.4 }}
+                cursor={{ fill: 'var(--bg-elevated)', opacity: 0.45 }}
                 contentStyle={{
                   background: 'var(--bg-panel)',
                   border: '1px solid var(--border-line)',
-                  borderRadius: '6px',
-                  fontSize: '11px',
+                  borderRadius: '3px',
+                  fontSize: '12px',
                   color: 'var(--text-ink)',
                 }}
                 formatter={(value: number) => [`${value.toFixed(1)}%`, 'Utilization']}
               />
-              <Bar dataKey="util" radius={[4, 4, 0, 0]} barSize={36}>
+              <Bar dataKey="util" radius={[2, 2, 0, 0]} barSize={32}>
                 {chartData.map((entry) => (
                   <Cell
                     key={entry.id}
@@ -87,7 +139,7 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
                         ? 'var(--status-risk)'
                         : entry.util >= 85
                           ? 'var(--status-warn)'
-                          : 'var(--status-ok)'
+                          : 'var(--accent-brand)'
                     }
                   />
                 ))}
@@ -95,28 +147,20 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
             </BarChart>
           </ResponsiveContainer>
         </div>
-      </div>
+      </section>
 
-      {/* Warehouse Detail Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {/* Hub Object Cards */}
+      <section className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {warehouses.map((w) => {
           const isOverflow = w.capacity_utilization_pct >= 90;
           const isAmber = w.capacity_utilization_pct >= 85 && !isOverflow;
-          const statusLabel = isOverflow
-            ? 'Overflow (>=90%)'
+          const statusLabel = isOverflow ? 'Overflow' : isAmber ? 'Alert' : 'Nominal';
+          const badgeClass = isOverflow
+            ? 'bg-risk/12 text-risk border-risk/35'
             : isAmber
-              ? 'Amber Alert (85-90%)'
-              : 'Healthy';
-          const statusClass = isOverflow
-            ? 'text-risk bg-risk/15 border-risk/30'
-            : isAmber
-              ? 'text-warn bg-warn/15 border-warn/30'
-              : 'text-ok bg-ok/15 border-ok/30';
-          const barColor = isOverflow
-            ? 'bg-risk'
-            : isAmber
-              ? 'bg-warn'
-              : 'bg-ok';
+              ? 'bg-warn/12 text-warn border-warn/35'
+              : 'bg-ok/12 text-ok border-ok/35';
+          const barColor = isOverflow ? 'bg-risk' : isAmber ? 'bg-warn' : 'bg-brand';
           const delayRate =
             w.total_shipments > 0
               ? ((w.delayed_shipments / w.total_shipments) * 100).toFixed(1)
@@ -124,64 +168,75 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
           const backup = WAREHOUSE_COORDS[w.warehouse_id]?.backupHub ?? 'Regional overflow pool';
 
           return (
-            <div
+            <article
               key={w.warehouse_id}
-              className="bg-panel border border-line rounded-lg p-4 space-y-3 text-xs"
+              className="bg-panel border border-line rounded-[3px] p-3.5 space-y-3 text-xs"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono font-semibold text-ink">
-                  {w.warehouse_id} · {w.region}
-                </span>
-                <span className={`px-2 py-0.5 rounded border text-[11px] font-medium ${statusClass}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30">
+                      {w.warehouse_id}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted">{w.region}</span>
+                  </div>
+                  <div className="font-semibold text-[13px] text-ink mt-1 truncate">
+                    {w.name}
+                  </div>
+                </div>
+                <span
+                  className={`font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border shrink-0 ${badgeClass}`}
+                >
                   {statusLabel}
                 </span>
               </div>
 
-              <div className="text-sm font-semibold text-ink">{w.name}</div>
-
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[11px]">
-                  <span className="text-muted">Capacity Utilization</span>
-                  <span className="font-semibold tabular-nums">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-muted">Capacity Load</span>
+                  <span className="font-mono font-semibold tabular-nums text-ink">
                     {w.capacity_utilization_pct.toFixed(1)}%
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-surface overflow-hidden">
+                <div className="h-1.5 rounded-[1px] bg-well border border-line-subtle overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${barColor}`}
+                    className={`h-full ${barColor}`}
                     style={{ width: `${Math.min(100, w.capacity_utilization_pct)}%` }}
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
-                <div className="p-2 rounded bg-surface border border-line-subtle">
-                  <div className="text-muted">Shipments</div>
-                  <div className="font-mono font-semibold mt-0.5 tabular-nums">
+              <div className="grid grid-cols-3 divide-x divide-line border border-line rounded-[2px] bg-well py-2">
+                <div className="px-2.5">
+                  <div className="text-[10px] uppercase text-muted">Shipments</div>
+                  <div className="font-mono font-semibold mt-0.5 tabular-nums text-ink">
                     {w.total_shipments}
                   </div>
                 </div>
-                <div className="p-2 rounded bg-surface border border-line-subtle">
-                  <div className="text-muted">Delayed</div>
+                <div className="px-2.5">
+                  <div className="text-[10px] uppercase text-muted">Delayed</div>
                   <div className="font-mono font-semibold mt-0.5 tabular-nums text-risk">
                     {delayRate}%
                   </div>
                 </div>
-                <div className="p-2 rounded bg-surface border border-line-subtle">
-                  <div className="text-muted">Avg Port</div>
-                  <div className="font-mono font-semibold mt-0.5 tabular-nums">
+                <div className="px-2.5">
+                  <div className="text-[10px] uppercase text-muted">Avg Port</div>
+                  <div className="font-mono font-semibold mt-0.5 tabular-nums text-ink">
                     {w.avg_port_congestion.toFixed(2)}
                   </div>
                 </div>
               </div>
 
-              <div className="text-[11px] text-muted pt-1 border-t border-line-subtle">
-                Overflow Divert Target: <strong className="text-ink">{backup}</strong>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-muted pt-0.5">
+                <span className="truncate">
+                  Divert Target: <span className="text-ink font-medium">{backup}</span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-muted shrink-0" />
               </div>
-            </div>
+            </article>
           );
         })}
-      </div>
+      </section>
     </div>
   );
 }
