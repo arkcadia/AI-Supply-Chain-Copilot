@@ -54,12 +54,18 @@ AI Supply Chain Copilot is a local-first supply chain operations control tower a
 
 The primary frontend (`frontend/`) is a React 19 + TypeScript + Tailwind CSS v4 operational workbench built for dense decision workflows (dark graphite default with a one-click light theme toggle, compact `48px` workspace rail, tabular monospace telemetry, and zero third-party map tiles):
 
+![Operations Control Tower Overview](docs/images/control-tower.png)
+
 | Module | Key Capabilities |
 | :--- | :--- |
 | **Control Tower (`Overview`)** | Compact 4-metric KPI ribbon (`Congested Corridors`, `Delayed Shipments`, `Peak Hub Utilization`, `Carrier Network`), top-bar severity filters (`All Objects`, `Critical`, `Elevated`, `Nominal`), live model AUC status, offline `d3-geo` / `world-atlas` geospatial corridor map with `30°` graticule lines and zoom/pan, and a sortable TanStack Table shipment exception queue with inline port-congestion bars. |
 | **Ontology Object View & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP diverging attribution bars, a debounced **Custom Stress-Test** slider workbench wired to `POST /api/v1/predict`, a 3-column **Action Proposal · Reroute** trade-off matrix (`POST /api/v1/simulate`) with SOP approval gates and local proposal staging, and one-click `Ask Copilot about <shipment_id>` escalation. |
 | **Hub Network (`Warehouses`)** | Network-wide hub load summary strip, Recharts utilization bar chart with `85%` Alert and `90%` Overflow thresholds, and per-hub object cards with delay rates, average port congestion, and overflow divert targets. |
 | **AIP Assist & Logic Audit (`Copilot`)** | Natural-language console with capability-tagged starter prompts (`SQL ANALYTICS`, `SLA CONTRACT`, `WHAT-IF SIM`, `SOP PLAYBOOK`), pre-filled escalation handoffs from the Control Tower, and a docked **Logic Provenance & Audit** drawer exposing `Tool Trace`, verified `Read-Only SQL`, and `RAG Citations`. |
+
+| Warehouse Hub Network | AIP Assist & Logic Provenance |
+| :---: | :---: |
+| ![Warehouse Hub Network](docs/images/warehouses.png) | ![AIP Assist and Logic Provenance](docs/images/aip-assist.png) |
 
 ## Design and guardrails
 
