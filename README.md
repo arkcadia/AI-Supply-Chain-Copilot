@@ -2,18 +2,19 @@
 
 [![CI](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![React 19 + TypeScript](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TS-2D72D2?logo=react&logoColor=white)](frontend/package.json)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Gateway-009688?logo=fastapi&logoColor=white)](src/api/main.py)
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
 [![Local-First](https://img.shields.io/badge/LLM-Ollama%20Local--First-111827)](docker-compose.yml)
 
-AI Supply Chain Copilot is a local-first supply chain analytics and decision-support system. It combines tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a LangGraph agent exposed behind a FastAPI gateway. Everything runs locally on Docker Compose with Ollama and `sentence-transformers/all-MiniLM-L6-v2`, with optional environment overrides for OpenAI-compatible LLM endpoints.
+AI Supply Chain Copilot is a local-first supply chain operations control tower and decision-support system. It pairs a high-density React Operations Control Tower with tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a LangGraph agent exposed behind a FastAPI gateway. Everything runs locally on Docker Compose with Ollama and `sentence-transformers/all-MiniLM-L6-v2`, with optional environment overrides for OpenAI-compatible LLM endpoints.
 
 ## System architecture
 
 ```text
 +-------------------------------------------------------------------+
 |      React Control Tower UI (:3000)  |  Streamlit Web UI (:8501)  |
-|  (Corridor Map | SHAP + Stress-Test | What-If | Copilot & Audit)  |
+|  (Gaia Map | Object Inspector + SHAP | Reroute | AIP Assist)      |
 +---------------------------------+---------------------------------+
                                   | HTTP/REST (thin clients only)
                                   v
@@ -49,6 +50,17 @@ AI Supply Chain Copilot is a local-first supply chain analytics and decision-sup
           +-------------------------------+
 ```
 
+## Operations Control Tower UI
+
+The primary frontend (`frontend/`) is a React 19 + TypeScript + Tailwind CSS v4 operational workbench built for dense decision workflows (dark graphite default with a one-click light theme toggle, compact `48px` workspace rail, tabular monospace telemetry, and zero third-party map tiles):
+
+| Module | Key Capabilities |
+| :--- | :--- |
+| **Control Tower (`Overview`)** | Compact 4-metric KPI ribbon (`Congested Corridors`, `Delayed Shipments`, `Peak Hub Utilization`, `Carrier Network`), top-bar severity filters (`All Objects`, `Critical`, `Elevated`, `Nominal`), live model AUC status, offline `d3-geo` / `world-atlas` geospatial corridor map with `30°` graticule lines and zoom/pan, and a sortable TanStack Table shipment exception queue with inline port-congestion bars. |
+| **Ontology Object View & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP diverging attribution bars, a debounced **Custom Stress-Test** slider workbench wired to `POST /api/v1/predict`, a 3-column **Action Proposal · Reroute** trade-off matrix (`POST /api/v1/simulate`) with SOP approval gates and local proposal staging, and one-click `Ask Copilot about <shipment_id>` escalation. |
+| **Hub Network (`Warehouses`)** | Network-wide hub load summary strip, Recharts utilization bar chart with `85%` Alert and `90%` Overflow thresholds, and per-hub object cards with delay rates, average port congestion, and overflow divert targets. |
+| **AIP Assist & Logic Audit (`Copilot`)** | Natural-language console with capability-tagged starter prompts (`SQL ANALYTICS`, `SLA CONTRACT`, `WHAT-IF SIM`, `SOP PLAYBOOK`), pre-filled escalation handoffs from the Control Tower, and a docked **Logic Provenance & Audit** drawer exposing `Tool Trace`, verified `Read-Only SQL`, and `RAG Citations`. |
+
 ## Design and guardrails
 
 ### Two-layer read-only SQL
@@ -68,7 +80,7 @@ A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relatio
 
 ### Agent orchestration and non-regression testing
 
-The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), `docker compose config`, and a Node 22 `frontend-ci` job (`vitest` + TypeScript/Vite build).
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), `docker compose config`, and a Node 22 `frontend-ci` job (`vitest` 16 tests + TypeScript/Vite build).
 
 ## API and MCP surface
 
@@ -114,7 +126,7 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
-| Control Tower Web UI | `http://localhost:3000` | React Operations Control Tower (Corridor Map, TreeSHAP + Stress-Test, What-If, Warehouses, Copilot & MCP Audit) |
+| Control Tower Web UI | `http://localhost:3000` | React Operations Control Tower (Gaia Corridor Map, Object Inspector + TreeSHAP, Stress-Test, Reroute Staging, Hub Network, AIP Assist & Audit) |
 | Streamlit UI | `http://localhost:8501` | Copilot Chat, Delay Risk & SHAP Inspector, What-If Simulator |
 | FastAPI Docs | `http://localhost:8000/docs` | OpenAPI / Swagger gateway |
 | FastMCP Server | `http://localhost:8001/sse` | MCP tool server (SSE transport) |
@@ -123,15 +135,15 @@ docker compose exec ollama ollama pull llama3.1:8b
 ## Local development
 
 ```bash
-uv sync --extra dev          # Install runtime and dev dependencies
-make seed                    # Seed local relational DB + RAG embeddings
-make train                   # Train XGBoost and log to local MLflow SQLite backend
-make eval                    # Run 18-case non-regression benchmark (mock mode)
-make lint                    # Run ruff check .
-make test                    # Run full pytest suite (42 tests)
-make run-api                 # Start FastAPI gateway on http://localhost:8000
-make run-web                 # Start React Control Tower dev server on http://localhost:5173
-cd frontend && npm test && npm run build  # Run Vitest suite and production build
+uv sync --extra dev                             # Install runtime and dev dependencies
+make seed                                       # Seed local relational DB + RAG embeddings
+make train                                      # Train XGBoost and log to local MLflow SQLite backend
+make eval                                       # Run 18-case non-regression benchmark (mock mode)
+make lint                                       # Run ruff check .
+make test                                       # Run full pytest suite (42 tests)
+make run-api                                    # Start FastAPI gateway on http://localhost:8000
+make run-web                                    # Start React Control Tower dev server on http://localhost:5173
+cd frontend && npm test && npm run typecheck && npm run build  # Run Vitest (16 tests), tsc, and production build
 ```
 
 To use an OpenAI-compatible provider instead of Ollama, set `LLM_PROVIDER=openai`, `OPENAI_API_BASE`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `.env`.
@@ -159,7 +171,7 @@ Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/
 
 ```text
 AI-Supply-Chain-Copilot/
-├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke test, eval benchmark, compose check
+├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke test, eval benchmark, compose check, frontend-ci
 ├── scripts/
 │   └── init_db.sql               # PostgreSQL 16 + pgvector schema and readonly_user isolation
 ├── data/
@@ -171,10 +183,11 @@ AI-Supply-Chain-Copilot/
 │   ├── ml/                       # Leakage-free features, XGBoost + MLflow training, TreeSHAP
 │   ├── mcp_server/               # FastMCP server, 4 Pydantic tools, sqlglot AST guardrail
 │   ├── agent/                    # LangGraph StateGraph, Ollama/OpenAI client, MCP adapters
-│   └── api/                      # FastAPI gateway (/health, /predict, /chat, /simulate)
+│   └── api/                      # FastAPI gateway (/health, /predict, /chat, /simulate, /warehouses)
 ├── frontend/
 │   ├── Dockerfile                # Multi-stage Vite build -> Nginx reverse proxy (:3000)
-│   └── src/                      # React 19 + TS Control Tower (Map, SHAP, What-If, Copilot)
+│   ├── nginx.conf                # Hardened SPA & /api + /health proxy config
+│   └── src/                      # React 19 + TS Control Tower (Gaia Map, Object View, Hubs, AIP Assist)
 ├── ui/
 │   ├── api_client.py             # Thin REST client calling FastAPI exclusively
 │   └── app.py                    # 3-tab Streamlit web interface
