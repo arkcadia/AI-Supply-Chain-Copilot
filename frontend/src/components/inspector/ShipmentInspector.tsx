@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRightLeft,
-  MessageSquare,
+  ArrowRight,
+  CheckCircle2,
   RotateCcw,
   ShieldCheck,
-  SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import type {
   Carrier,
@@ -37,27 +37,27 @@ const BASE_RATE_BY_MODE: Record<TransportMode, number> = {
 };
 
 const FEATURE_LABELS: Record<string, string> = {
-  port_congestion_index: 'Port Congestion',
-  weather_risk_index: 'Weather Risk',
-  warehouse_capacity_utilization_pct: 'Warehouse Util. %',
-  supplier_reliability_score: 'Supplier Reliability',
-  supplier_avg_lead_time_days: 'Supplier Lead Time',
-  carrier_on_time_rate: 'Carrier On-Time Rate',
-  carrier_base_cost_per_kg: 'Carrier Base Rate',
-  sea_x_port_congestion: 'Sea × Port Congestion',
-  combined_partner_risk: 'Combined Partner Risk',
+  port_congestion_index: 'Port congestion',
+  weather_risk_index: 'Weather risk',
+  warehouse_capacity_utilization_pct: 'Hub utilization',
+  supplier_reliability_score: 'Supplier reliability',
+  supplier_avg_lead_time_days: 'Supplier lead time',
+  carrier_on_time_rate: 'Carrier on-time rate',
+  carrier_base_cost_per_kg: 'Carrier base rate',
+  sea_x_port_congestion: 'Sea × port congestion',
+  combined_partner_risk: 'Partner risk',
   cost_per_kg: 'Cost per kg',
-  shipping_cost_usd: 'Shipping Cost',
-  distance_km: 'Route Distance',
-  weight_kg: 'Shipment Weight',
-  order_month: 'Order Month',
-  mode_Sea: 'Mode: Sea',
-  mode_Air: 'Mode: Air',
-  mode_Rail: 'Mode: Rail',
-  mode_Road: 'Mode: Road',
-  tier_Tier_1: 'Supplier: Tier-1',
-  tier_Tier_2: 'Supplier: Tier-2',
-  tier_Tier_3: 'Supplier: Tier-3',
+  shipping_cost_usd: 'Freight cost',
+  distance_km: 'Route distance',
+  weight_kg: 'Shipment weight',
+  order_month: 'Order month',
+  mode_Sea: 'Sea freight',
+  mode_Air: 'Air freight',
+  mode_Rail: 'Rail freight',
+  mode_Road: 'Road freight',
+  tier_Tier_1: 'Tier-1 supplier',
+  tier_Tier_2: 'Tier-2 supplier',
+  tier_Tier_3: 'Tier-3 supplier',
 };
 
 function formatFeatureLabel(raw: string): string {
@@ -83,6 +83,7 @@ export function ShipmentInspector({
   );
   const [targetCarrierId, setTargetCarrierId] = useState<string>('');
   const [stressMode, setStressMode] = useState<boolean>(false);
+  const [stagedProposalKey, setStagedProposalKey] = useState<string | null>(null);
   const [customFeatures, setCustomFeatures] = useState<ShipmentFeatures | null>(() =>
     shipment ? shipmentToFeatures(shipment) : null
   );
@@ -90,21 +91,21 @@ export function ShipmentInspector({
     shipment ? shipmentToFeatures(shipment) : null
   );
 
-  // Sync defaults whenever the selected shipment changes
   useEffect(() => {
     if (!shipment) {
       setCustomFeatures(null);
       setDebouncedFeatures(null);
+      setStagedProposalKey(null);
       return;
     }
     setTargetCarrierId('');
     setTargetMode(shipment.carrier_mode === 'Air' ? 'Sea' : 'Air');
+    setStagedProposalKey(null);
     const base = shipmentToFeatures(shipment);
     setCustomFeatures(base);
     setDebouncedFeatures(base);
   }, [shipment?.shipment_id, shipment?.carrier_mode]);
 
-  // Debounce live slider edits before calling POST /api/v1/predict
   useEffect(() => {
     if (!stressMode || !customFeatures) return;
     const timer = window.setTimeout(() => {
@@ -115,7 +116,6 @@ export function ShipmentInspector({
 
   const basePredQuery = useDelayPrediction(shipment);
   const customPredQuery = useCustomDelayPrediction(debouncedFeatures, stressMode);
-
   const activePredQuery = stressMode ? customPredQuery : basePredQuery;
 
   const simInput = useMemo(() => {
@@ -154,24 +154,23 @@ export function ShipmentInspector({
 
   if (!shipment) {
     return (
-      <div className="bg-panel border border-line rounded-lg p-6 text-xs text-muted text-center">
-        Select a shipment from the corridor map or queue to inspect live XGBoost + TreeSHAP risk drivers and run What-If rerouting.
+      <div className="p-8 text-xs font-mono text-muted text-center">
+        Select a shipment object to inspect model attribution and action proposals.
       </div>
     );
   }
-
-  const tierTone =
-    pred?.risk_tier === 'high'
-      ? 'text-risk bg-risk/15 border-risk/30'
-      : pred?.risk_tier === 'medium'
-        ? 'text-warn bg-warn/15 border-warn/30'
-        : 'text-ok bg-ok/15 border-ok/30';
 
   const approvalBadge = sim ? formatApprovalLevel(sim.approval_level) : null;
   const stressDeltaPP =
     stressMode && pred && basePred
       ? (pred.delay_probability - basePred.delay_probability) * 100
       : null;
+
+  const currentProposalKey = sim
+    ? `${shipment.shipment_id}:${sim.alternative.carrier_id}:${sim.alternative.mode}`
+    : null;
+  const isProposalStaged =
+    currentProposalKey !== null && stagedProposalKey === currentProposalKey;
 
   function updateCustomField<K extends keyof ShipmentFeatures>(
     key: K,
@@ -192,45 +191,66 @@ export function ShipmentInspector({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Delay Risk + TreeSHAP Card */}
-      <div className="bg-panel border border-line rounded-lg p-4 space-y-4">
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-line-subtle">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+    <div className="divide-y divide-line">
+      {/* Ontology Object View Header */}
+      <div className="p-4 bg-sidebar space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30">
+                Shipment
+              </span>
               <span className="font-mono text-sm font-semibold text-ink">
                 {shipment.shipment_id}
               </span>
               {pred && (
                 <span
-                  className={`text-[11px] px-2 py-0.5 rounded border font-semibold uppercase ${tierTone}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-semibold uppercase border ${
+                    pred.risk_tier === 'high'
+                      ? 'bg-risk/12 text-risk border-risk/35'
+                      : pred.risk_tier === 'medium'
+                        ? 'bg-warn/12 text-warn border-warn/35'
+                        : 'bg-ok/12 text-ok border-ok/35'
+                  }`}
                 >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      pred.risk_tier === 'high'
+                        ? 'bg-risk'
+                        : pred.risk_tier === 'medium'
+                          ? 'bg-warn'
+                          : 'bg-ok'
+                    }`}
+                  />
                   {pred.risk_tier} risk
                 </span>
               )}
-              {stressMode && (
-                <span className="text-[11px] px-2 py-0.5 rounded border border-brand/40 bg-brand/10 text-brand font-medium">
-                  Stress-Test
-                </span>
-              )}
             </div>
-            <p
-              className="text-xs text-muted truncate"
+
+            {/* Linked Ontology Entities */}
+            <div
+              className="flex items-center gap-1.5 text-xs text-ink min-w-0"
               title={`${shipment.supplier_name} -> ${shipment.warehouse_name}`}
             >
-              {shipment.supplier_name} ({shipment.carrier_mode}) &rarr;{' '}
-              {shipment.warehouse_name}
-            </p>
-            <p className="text-[11px] font-mono text-muted">
-              {shipment.weight_kg.toLocaleString()} kg ·{' '}
-              {shipment.distance_km.toLocaleString()} km · Base $
-              {shipment.shipping_cost_usd.toLocaleString()}
-            </p>
+              <span className="truncate font-medium">{shipment.supplier_name}</span>
+              <ArrowRight className="w-3 h-3 text-muted shrink-0" />
+              <span className="truncate text-muted">{shipment.warehouse_name}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-muted">
+              <span>{shipment.carrier_mode.toUpperCase()}</span>
+              <span className="text-line">|</span>
+              <span>{shipment.weight_kg.toLocaleString()} kg</span>
+              <span className="text-line">|</span>
+              <span>${shipment.shipping_cost_usd.toLocaleString()}</span>
+              <span className="text-line">|</span>
+              <span>{shipment.distance_km.toLocaleString()} km</span>
+            </div>
           </div>
 
-          <div className="text-right shrink-0">
+          <div className="text-right shrink-0 pl-2">
             <div
-              className={`text-2xl font-bold font-mono tabular-nums leading-none ${
+              className={`text-2xl font-semibold tracking-tight font-mono tabular-nums leading-none ${
                 pred?.risk_tier === 'high'
                   ? 'text-risk'
                   : pred?.risk_tier === 'medium'
@@ -244,27 +264,23 @@ export function ShipmentInspector({
                   ? `${(pred.delay_probability * 100).toFixed(1)}%`
                   : '—'}
             </div>
-            <div className="text-[11px] text-muted mt-1">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted mt-1.5 tabular-nums">
               {stressDeltaPP !== null ? (
-                <span
-                  className={`font-mono ${
-                    stressDeltaPP <= 0 ? 'text-ok' : 'text-risk'
-                  }`}
-                >
+                <span className={stressDeltaPP <= 0 ? 'text-ok' : 'text-risk'}>
                   {stressDeltaPP >= 0 ? '+' : ''}
                   {stressDeltaPP.toFixed(1)} pp vs base
                 </span>
               ) : (
-                'XGBoost Prob.'
+                'Delay prob'
               )}
             </div>
           </div>
         </div>
 
-        {/* Action Row: Mode Toggle + Ask Copilot */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Mode Switcher + AIP Escalation */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div
-            className="inline-flex rounded-md border border-line bg-surface p-0.5 text-[11px]"
+            className="inline-flex rounded-[3px] bg-well border border-line p-0.5 text-[11px]"
             role="tablist"
             aria-label="Prediction input mode"
           >
@@ -273,10 +289,10 @@ export function ShipmentInspector({
               role="tab"
               aria-selected={!stressMode}
               onClick={() => setStressMode(false)}
-              className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
+              className={`ui-btn px-2.5 h-6 rounded-[2px] font-medium cursor-pointer ${
                 !stressMode
-                  ? 'bg-panel text-ink shadow-xs'
-                  : 'text-muted hover:text-ink'
+                  ? 'bg-elevated text-ink border border-line'
+                  : 'text-muted hover:text-ink border border-transparent'
               }`}
             >
               Shipment
@@ -286,13 +302,12 @@ export function ShipmentInspector({
               role="tab"
               aria-selected={stressMode}
               onClick={() => setStressMode(true)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
+              className={`ui-btn px-2.5 h-6 rounded-[2px] font-medium cursor-pointer ${
                 stressMode
-                  ? 'bg-panel text-brand shadow-xs'
-                  : 'text-muted hover:text-ink'
+                  ? 'bg-elevated text-ink border border-line'
+                  : 'text-muted hover:text-ink border border-transparent'
               }`}
             >
-              <SlidersHorizontal className="w-3 h-3" />
               Custom Stress-Test
             </button>
           </div>
@@ -301,20 +316,20 @@ export function ShipmentInspector({
             <button
               type="button"
               onClick={() => onAskCopilot(buildShipmentCopilotPrompt(shipment))}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-brand/15 hover:bg-brand/25 border border-brand/30 text-brand text-[11px] font-medium transition-colors cursor-pointer"
+              className="ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border border-aip/45 bg-aip/12 hover:bg-aip/20 text-ink text-[11px] font-medium cursor-pointer"
             >
-              <MessageSquare className="w-3.5 h-3.5" />
+              <Sparkles className="w-3 h-3 text-aip shrink-0" />
               Ask Copilot about {shipment.shipment_id}
             </button>
           )}
         </div>
 
-        {/* Custom Stress-Test Sliders */}
+        {/* What-If Stress-Test Sandbox */}
         {stressMode && customFeatures && (
-          <div className="p-3 rounded-md bg-surface border border-line-subtle space-y-2.5 text-[11px]">
+          <div className="p-3 rounded-[3px] bg-well border border-line space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-ink">
-                Hypothetical Feature Overrides
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink">
+                Scenario Sandbox Parameters
               </span>
               <button
                 type="button"
@@ -323,7 +338,7 @@ export function ShipmentInspector({
                   setCustomFeatures(base);
                   setDebouncedFeatures(base);
                 }}
-                className="inline-flex items-center gap-1 text-muted hover:text-ink cursor-pointer"
+                className="ui-btn inline-flex items-center gap-1 text-[11px] text-muted hover:text-ink cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
                 Reset
@@ -336,7 +351,7 @@ export function ShipmentInspector({
                   key={m}
                   type="button"
                   onClick={() => updateCustomField('carrier_mode', m)}
-                  className={`py-1 rounded border font-medium cursor-pointer transition-colors ${
+                  className={`ui-btn h-7 rounded-[2px] border text-[11px] font-mono font-medium cursor-pointer ${
                     customFeatures.carrier_mode === m
                       ? 'bg-brand text-brand-ink border-brand'
                       : 'bg-panel text-ink border-line hover:bg-elevated'
@@ -347,9 +362,9 @@ export function ShipmentInspector({
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
               <label className="space-y-1 block">
-                <div className="flex justify-between">
+                <div className="flex justify-between text-[11px]">
                   <span className="text-muted">Port Congestion</span>
                   <span className="font-mono tabular-nums text-ink">
                     {customFeatures.port_congestion_index.toFixed(2)}
@@ -365,12 +380,12 @@ export function ShipmentInspector({
                   onChange={(e) =>
                     updateCustomField('port_congestion_index', Number(e.target.value))
                   }
-                  className="w-full accent-brand"
+                  className="clean-range w-full"
                 />
               </label>
 
               <label className="space-y-1 block">
-                <div className="flex justify-between">
+                <div className="flex justify-between text-[11px]">
                   <span className="text-muted">Weather Risk</span>
                   <span className="font-mono tabular-nums text-ink">
                     {customFeatures.weather_risk_index.toFixed(2)}
@@ -386,13 +401,13 @@ export function ShipmentInspector({
                   onChange={(e) =>
                     updateCustomField('weather_risk_index', Number(e.target.value))
                   }
-                  className="w-full accent-brand"
+                  className="clean-range w-full"
                 />
               </label>
 
               <label className="space-y-1 block">
-                <div className="flex justify-between">
-                  <span className="text-muted">Warehouse Util.</span>
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-muted">Hub Utilization</span>
                   <span className="font-mono tabular-nums text-ink">
                     {Math.round(customFeatures.warehouse_capacity_utilization_pct)}%
                   </span>
@@ -410,12 +425,12 @@ export function ShipmentInspector({
                       Number(e.target.value)
                     )
                   }
-                  className="w-full accent-brand"
+                  className="clean-range w-full"
                 />
               </label>
 
               <label className="space-y-1 block">
-                <div className="flex justify-between">
+                <div className="flex justify-between text-[11px]">
                   <span className="text-muted">Supplier Reliability</span>
                   <span className="font-mono tabular-nums text-ink">
                     {customFeatures.supplier_reliability_score.toFixed(2)}
@@ -434,94 +449,97 @@ export function ShipmentInspector({
                       Number(e.target.value)
                     )
                   }
-                  className="w-full accent-brand"
+                  className="clean-range w-full"
                 />
               </label>
             </div>
           </div>
         )}
-
-        {/* Clean Zero-Overlap Diverging TreeSHAP Waterfall */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-ink">Top-5 TreeSHAP Drivers</h3>
-            <div className="flex items-center gap-2.5 text-[11px] text-muted">
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-ok" />
-                Reduces
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-xs bg-risk" />
-                Increases
-              </span>
-            </div>
-          </div>
-
-          {activePredQuery.isError ? (
-            <div className="p-3 rounded-md bg-risk/10 border border-risk/30 text-xs text-risk flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>Prediction unavailable: {activePredQuery.error.message}</span>
-            </div>
-          ) : activePredQuery.isLoading && !pred ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-6 rounded bg-surface animate-pulse" />
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {shapItems.map((item) => {
-                const increases = item.shap >= 0;
-                return (
-                  <div
-                    key={item.raw}
-                    className="grid grid-cols-12 items-center gap-2 text-[11px]"
-                    title={`${item.raw} = ${item.value} (SHAP ${item.shap >= 0 ? '+' : ''}${item.shap.toFixed(3)})`}
-                  >
-                    <div className="col-span-5 text-ink truncate font-medium">
-                      {item.label}
-                    </div>
-                    <div className="col-span-5 relative h-4 rounded bg-surface border border-line-subtle overflow-hidden">
-                      <div className="absolute top-0 bottom-0 left-1/2 w-px bg-line" />
-                      <div
-                        className={`absolute top-0.5 bottom-0.5 rounded-xs transition-all duration-200 ${
-                          increases ? 'bg-risk' : 'bg-ok'
-                        }`}
-                        style={
-                          increases
-                            ? { left: '50%', width: `${item.barPct}%` }
-                            : { right: '50%', width: `${item.barPct}%` }
-                        }
-                      />
-                    </div>
-                    <div
-                      className={`col-span-2 text-right font-mono tabular-nums font-medium ${
-                        increases ? 'text-risk' : 'text-ok'
-                      }`}
-                    >
-                      {increases ? '+' : ''}
-                      {item.shap.toFixed(2)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
       </div>
 
-      {/* Inline What-If Rerouting Simulator */}
-      <div className="bg-panel border border-line rounded-lg p-4 space-y-3">
+      {/* Model Attribution (TreeSHAP) */}
+      <div className="p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-ink flex items-center gap-1.5">
-            <ArrowRightLeft className="w-3.5 h-3.5 text-brand shrink-0" />
-            What-If Mode &amp; Carrier Simulator
+          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Model Attribution · TreeSHAP
           </h3>
-          <span className="text-[11px] font-mono text-muted shrink-0">/api/v1/simulate</span>
+          <div className="flex items-center gap-3 text-[10px] font-mono text-muted">
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-ok" />
+              LOWER
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-[1px] bg-risk" />
+              HIGHER
+            </span>
+          </div>
         </div>
 
-        {/* Mode Buttons */}
-        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Target transport mode">
+        {activePredQuery.isError ? (
+          <div className="text-xs text-risk flex items-center gap-2">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>Prediction unavailable: {activePredQuery.error.message}</span>
+          </div>
+        ) : activePredQuery.isLoading && !pred ? (
+          <div className="space-y-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-4 rounded-[2px] bg-well animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {shapItems.map((item) => {
+              const increases = item.shap >= 0;
+              return (
+                <div
+                  key={item.raw}
+                  className="grid grid-cols-12 items-center gap-2 text-xs"
+                  title={`${item.raw} = ${item.value} (${item.shap >= 0 ? '+' : ''}${item.shap.toFixed(3)})`}
+                >
+                  <div className="col-span-5 text-ink truncate text-[11px]">
+                    {item.label}
+                  </div>
+                  <div className="col-span-5 relative h-3 rounded-[2px] bg-well border border-line-subtle overflow-hidden">
+                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-line" />
+                    <div
+                      className={`absolute top-[2px] bottom-[2px] rounded-[1px] ${
+                        increases ? 'bg-risk' : 'bg-ok'
+                      }`}
+                      style={{
+                        ...(increases
+                          ? { left: '50%', width: `${item.barPct}%` }
+                          : { right: '50%', width: `${item.barPct}%` }),
+                        transition: 'width 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    />
+                  </div>
+                  <div
+                    className={`col-span-2 text-right font-mono text-[11px] tabular-nums ${
+                      increases ? 'text-risk' : 'text-ok'
+                    }`}
+                  >
+                    {increases ? '+' : ''}
+                    {item.shap.toFixed(2)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Action Proposal & Reroute Trade-Off Matrix */}
+      <div className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Action Proposal · Reroute
+          </h3>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted">
+            BASE: {shipment.carrier_mode.toUpperCase()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Target transport mode">
           {MODES.map((mode) => {
             const active = !targetCarrierId && targetMode === mode;
             const isBaseline = shipment.carrier_mode === mode;
@@ -532,55 +550,60 @@ export function ShipmentInspector({
                 onClick={() => {
                   setTargetCarrierId('');
                   setTargetMode(mode);
+                  setStagedProposalKey(null);
                 }}
-                className={`py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                className={`ui-btn h-7 rounded-[2px] text-[11px] font-mono font-medium border cursor-pointer ${
                   active
                     ? 'bg-brand text-brand-ink border-brand'
-                    : 'bg-surface text-ink border-line hover:bg-elevated'
+                    : 'bg-well text-ink border-line hover:bg-elevated'
                 }`}
               >
                 {mode}
-                {isBaseline ? ' •' : ''}
+                {isBaseline ? ' ·' : ''}
               </button>
             );
           })}
         </div>
 
-        {/* Optional Specific Carrier Override */}
         {carriers.length > 0 && (
           <select
             value={targetCarrierId}
-            onChange={(e) => setTargetCarrierId(e.target.value)}
+            onChange={(e) => {
+              setTargetCarrierId(e.target.value);
+              setStagedProposalKey(null);
+            }}
             aria-label="Override specific carrier"
-            className="w-full text-xs px-2.5 py-1.5 rounded-md bg-surface border border-line text-ink focus:outline-none focus:border-brand"
+            className="w-full text-xs px-2.5 h-8 rounded-[3px] bg-well border border-line text-ink focus:outline-none focus:border-brand"
           >
-            <option value="">Auto-select best carrier for {targetMode} mode</option>
+            <option value="">Optimal carrier for {targetMode}</option>
             {carriers.map((c) => (
               <option key={c.carrier_id} value={c.carrier_id}>
-                {c.carrier_id} — {c.name} ({c.mode}, {(c.on_time_rate * 100).toFixed(0)}% OT, $
+                {c.name} ({c.mode} · {(c.on_time_rate * 100).toFixed(0)}% OT · $
                 {c.base_cost_per_kg.toFixed(2)}/kg)
               </option>
             ))}
           </select>
         )}
 
-        {/* Live Simulation Output */}
         {simQuery.isError ? (
-          <div className="p-2.5 rounded-md bg-risk/10 border border-risk/30 text-xs text-risk">
+          <div className="text-xs text-risk">
             Simulation error: {simQuery.error.message}
           </div>
         ) : simQuery.isLoading ? (
-          <div className="h-24 rounded-md bg-surface animate-pulse" />
+          <div className="h-24 rounded-[3px] bg-well animate-pulse" />
         ) : sim ? (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
-                <div className="text-[11px] text-muted">Alt. Risk</div>
+          <div className="space-y-3 pt-0.5">
+            {/* Blueprint Trade-Off Matrix */}
+            <div className="grid grid-cols-3 divide-x divide-line border border-line rounded-[3px] bg-well text-xs">
+              <div className="p-2.5 min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-muted">
+                  Projected Risk
+                </div>
                 <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink">
                   {(sim.alternative.delay_probability * 100).toFixed(1)}%
                 </div>
                 <div
-                  className={`text-[11px] font-mono tabular-nums ${
+                  className={`font-mono text-[11px] tabular-nums ${
                     sim.delay_probability_delta <= 0 ? 'text-ok' : 'text-risk'
                   }`}
                 >
@@ -589,47 +612,52 @@ export function ShipmentInspector({
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
-                <div className="text-[11px] text-muted">Cost Delta</div>
+              <div className="p-2.5 min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-muted">
+                  Cost Delta
+                </div>
                 <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink truncate">
                   {sim.cost_delta_usd >= 0 ? '+$' : '-$'}
                   {Math.abs(Math.round(sim.cost_delta_usd)).toLocaleString()}
                 </div>
-                <div className="text-[11px] font-mono text-muted truncate">
-                  New ${Math.round(sim.alternative.shipping_cost_usd).toLocaleString()}
+                <div className="font-mono text-[11px] tabular-nums text-muted truncate">
+                  ${Math.round(sim.alternative.shipping_cost_usd).toLocaleString()} total
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-md bg-surface border border-line-subtle min-w-0">
-                <div className="text-[11px] text-muted">Alt. Carrier</div>
+              <div className="p-2.5 min-w-0">
+                <div className="text-[10px] uppercase tracking-wider text-muted">
+                  Carrier
+                </div>
                 <div
                   className="mt-1 text-xs font-medium text-ink truncate"
                   title={sim.alternative.carrier_name}
                 >
                   {sim.alternative.carrier_name}
                 </div>
-                <div className="text-[11px] font-mono text-muted">
+                <div className="font-mono text-[11px] uppercase text-muted">
                   {sim.alternative.mode}
                 </div>
               </div>
             </div>
 
+            {/* Governance Approval Gate & Action Staging */}
             {approvalBadge && (
-              <div className="p-3 rounded-md bg-surface border border-line-subtle space-y-1.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-muted">
-                    <ShieldCheck className="w-3.5 h-3.5 text-brand shrink-0" />
-                    Expedite SOP Gate
+              <div className="p-3 rounded-[3px] bg-sidebar border border-line space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    <ShieldCheck className="w-3.5 h-3.5 text-muted" />
+                    Approval Gate
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                    className={`font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border ${
                       approvalBadge.tone === 'ok'
-                        ? 'text-ok bg-ok/10 border-ok/30'
+                        ? 'bg-ok/12 text-ok border-ok/35'
                         : approvalBadge.tone === 'warn'
-                          ? 'text-warn bg-warn/10 border-warn/30'
+                          ? 'bg-warn/12 text-warn border-warn/35'
                           : approvalBadge.tone === 'risk'
-                            ? 'text-risk bg-risk/10 border-risk/30'
-                            : 'text-muted bg-panel border-line'
+                            ? 'bg-risk/12 text-risk border-risk/35'
+                            : 'bg-well text-muted border-line'
                     }`}
                   >
                     {approvalBadge.label}
@@ -638,6 +666,32 @@ export function ShipmentInspector({
                 <p className="text-[11px] text-muted leading-relaxed">
                   {sim.recommendation}
                 </p>
+
+                <div className="pt-1 flex items-center justify-between gap-2">
+                  {isProposalStaged ? (
+                    <div className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] bg-ok/12 border border-ok/35 text-ok text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Staged for {approvalBadge.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStagedProposalKey(null)}
+                        className="font-mono text-[10px] underline hover:opacity-80 cursor-pointer"
+                      >
+                        Withdraw
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setStagedProposalKey(currentProposalKey)}
+                      className="ui-btn w-full h-8 rounded-[3px] bg-brand hover:opacity-95 text-brand-ink text-xs font-medium cursor-pointer"
+                    >
+                      Stage Reroute to {sim.alternative.mode} ({sim.alternative.carrier_name})
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

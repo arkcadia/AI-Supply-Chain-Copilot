@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronRight,
+  Database,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import {
   useCarriers,
   useHealth,
@@ -54,7 +60,6 @@ export function App() {
     return shipments.filter((s) => riskFromCongestion(s) === riskFilter);
   }, [shipments, riskFilter]);
 
-  // Auto-select top shipment once loaded
   useEffect(() => {
     if (!selectedShipmentId && shipments.length > 0) {
       setSelectedShipmentId(shipments[0].shipment_id);
@@ -85,11 +90,6 @@ export function App() {
     setPendingCopilotPrompt(null);
   }, []);
 
-  const rocAuc =
-    modelQuery.data?.metrics && typeof modelQuery.data.metrics.roc_auc === 'number'
-      ? modelQuery.data.metrics.roc_auc.toFixed(3)
-      : null;
-
   const isRefreshing =
     shipmentsQuery.isFetching ||
     warehousesQuery.isFetching ||
@@ -101,14 +101,32 @@ export function App() {
       ? warehousesQuery.error
       : shipmentsQuery.error ?? warehousesQuery.error;
 
+  const moduleLabel =
+    activeTab === 'overview'
+      ? 'Control Tower'
+      : activeTab === 'warehouses'
+        ? 'Hub Network'
+        : 'AIP Assist';
+
+  const filterChips: Array<{
+    id: RiskFilter;
+    label: string;
+    count: number;
+    dot?: string;
+  }> = [
+    { id: 'all', label: 'All Objects', count: counts.all },
+    { id: 'high', label: 'Critical', count: counts.high, dot: 'bg-risk' },
+    { id: 'medium', label: 'Elevated', count: counts.medium, dot: 'bg-warn' },
+    { id: 'low', label: 'Nominal', count: counts.low, dot: 'bg-ok' },
+  ];
+
+  const isHealthy = !healthQuery.isError && healthQuery.data?.status === 'ok';
+
   return (
-    <div className="min-h-screen flex bg-surface text-ink">
+    <div className="min-h-screen lg:h-screen flex bg-surface text-ink lg:overflow-hidden">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        riskFilter={riskFilter}
-        onSelectRiskFilter={setRiskFilter}
-        counts={counts}
         alertWarehouseCount={alertWarehouses.length}
         health={healthQuery.data}
         healthError={healthQuery.isError}
@@ -117,29 +135,93 @@ export function App() {
         onToggleTheme={() => setDark((d) => !d)}
       />
 
-      <main className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
-        <header className="px-5 py-3 border-b border-line bg-panel flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-sm font-semibold text-ink">
-              {activeTab === 'overview'
-                ? 'Global Supply Chain Control Tower'
-                : activeTab === 'warehouses'
-                  ? 'Warehouse Capacity & Overflow Monitor'
-                  : 'Agentic Copilot & MCP Audit'}
+      <main className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
+        {/* Foundry Workshop Top Bar */}
+        <header className="h-10 px-3.5 border-b border-line bg-sidebar flex items-center justify-between gap-3 shrink-0">
+          {/* Left: Ontology Breadcrumb */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-mono text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">
+              AIP
+            </span>
+            <span className="text-[11px] font-medium text-muted hidden sm:inline">
+              Supply Chain Ontology
+            </span>
+            <ChevronRight className="w-3 h-3 text-muted/60 hidden sm:inline shrink-0" />
+            <h1 className="text-xs font-semibold tracking-tight text-ink truncate">
+              {moduleLabel}
             </h1>
-            <p className="text-[11px] text-muted">
-              Thin HTTP client over FastAPI gateway · Zero direct DB, ML, or LLM coupling
-            </p>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px]">
-            {rocAuc && (
-              <span className="px-2.5 py-1 rounded-md bg-surface border border-line text-muted">
-                XGBoost ROC-AUC:{' '}
-                <strong className="font-mono text-ink">{rocAuc}</strong>
+          {/* Center: Inline Queue Severity Filters on Overview */}
+          {activeTab === 'overview' && (
+            <div
+              className="hidden md:flex items-center gap-0.5 bg-well border border-line rounded-[3px] p-0.5"
+              role="group"
+              aria-label="Filter shipment queue by congestion severity"
+            >
+              {filterChips.map((chip) => {
+                const active = riskFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setRiskFilter(chip.id)}
+                    className={`ui-btn inline-flex items-center gap-1.5 px-2 h-6 rounded-[2px] text-[11px] cursor-pointer ${
+                      active
+                        ? 'bg-elevated text-ink font-medium border border-line'
+                        : 'text-muted hover:text-ink border border-transparent'
+                    }`}
+                  >
+                    {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
+                    <span>{chip.label}</span>
+                    <span className="font-mono tabular-nums text-[10px] text-muted">
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Right: Live Telemetry Pill + AIP Shortcut + Sync */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              className="hidden xl:flex items-center gap-1.5 px-2 h-6 rounded-[2px] bg-well border border-line text-[11px] font-mono text-muted"
+              title={
+                modelQuery.data
+                  ? `Model ${modelQuery.data.model_version}${
+                      typeof modelQuery.data.metrics?.roc_auc === 'number'
+                        ? ` · ROC-AUC ${modelQuery.data.metrics.roc_auc.toFixed(3)}`
+                        : ''
+                    }`
+                  : 'Ontology Telemetry'
+              }
+            >
+              <Database className="w-3 h-3 text-muted" />
+              <span className={isHealthy ? 'text-ok' : 'text-risk'}>
+                {isHealthy ? 'LIVE' : 'OFFLINE'}
               </span>
+              {typeof modelQuery.data?.metrics?.roc_auc === 'number' && (
+                <>
+                  <span className="text-line">|</span>
+                  <span className="tabular-nums">
+                    AUC {modelQuery.data.metrics.roc_auc.toFixed(2)}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {activeTab !== 'copilot' && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('copilot')}
+                className="ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border border-aip/40 bg-aip/10 hover:bg-aip/20 text-ink text-[11px] font-medium cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3 text-aip" />
+                <span className="hidden sm:inline">AIP Assist</span>
+              </button>
             )}
+
             <button
               type="button"
               onClick={() => {
@@ -149,128 +231,183 @@ export function App() {
                 void carriersQuery.refetch();
                 void warehousesQuery.refetch();
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface border border-line text-ink hover:bg-elevated transition-colors cursor-pointer"
+              className="ui-btn inline-flex items-center gap-1.5 px-2 h-7 rounded-[3px] border border-line bg-panel hover:bg-elevated text-[11px] text-muted hover:text-ink cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
-              Refresh
+              <span>Sync</span>
             </button>
           </div>
         </header>
 
-        {/* Backend Unreachable Banner */}
+        {/* Backend Unreachable Alert Strip */}
         {activeError && (
-          <div className="mx-5 mt-4 p-3 rounded-lg bg-risk/10 border border-risk/30 text-xs text-risk flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div className="px-4 py-2 bg-risk/15 border-b border-risk/40 text-xs text-risk flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Could not reach FastAPI gateway ({activeError.message}). Start the API with{' '}
-              <code className="font-mono px-1 py-0.5 rounded bg-panel border border-line">
+              Ontology gateway unreachable ({activeError.message}). Run{' '}
+              <code className="font-mono px-1 py-0.5 rounded-[2px] bg-well border border-line text-ink">
                 make run-api
               </code>{' '}
-              or{' '}
-              <code className="font-mono px-1 py-0.5 rounded bg-panel border border-line">
-                docker compose up
-              </code>
-              .
+              to reconnect.
             </span>
           </div>
         )}
 
-        {/* KPI Strip (shown on Control Tower overview) */}
+        {/* Overview Workspace */}
         {activeTab === 'overview' && (
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 px-5 pt-4">
-            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
-              <div className="text-[11px] text-muted truncate">High-Congestion Queue</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-xl font-semibold font-mono tabular-nums">
-                  {counts.high}
-                </span>
-                <span className="text-[11px] font-medium text-risk truncate">
-                  {redAlertShipments} Red (&ge;0.80)
-                </span>
+          <div className="flex-1 flex flex-col min-h-0 lg:overflow-hidden">
+            {/* Compact Mobile Queue Filter Row */}
+            <div className="flex md:hidden items-center gap-1 px-3 py-2 border-b border-line bg-sidebar overflow-x-auto shrink-0">
+              {filterChips.map((chip) => {
+                const active = riskFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setRiskFilter(chip.id)}
+                    className={`ui-btn inline-flex items-center gap-1.5 px-2 h-6 rounded-[2px] text-[11px] shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-elevated text-ink font-medium border border-line'
+                        : 'text-muted border border-transparent'
+                    }`}
+                  >
+                    {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
+                    <span>{chip.label}</span>
+                    <span className="font-mono tabular-nums text-[10px] text-muted">
+                      {chip.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Operational KPI Telemetry Ribbon */}
+            <section
+              aria-label="Key metrics"
+              className="grid grid-cols-2 lg:grid-cols-4 border-b border-line bg-panel divide-y lg:divide-y-0 divide-x divide-line shrink-0"
+            >
+              <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
+                    Congested Corridors
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
+                      {counts.high}
+                    </span>
+                    <span className="text-[11px] font-mono text-risk tabular-nums truncate">
+                      {redAlertShipments} red alert
+                    </span>
+                  </div>
+                </div>
+                <span className="w-1.5 h-7 rounded-[1px] bg-risk/80 shrink-0" />
               </div>
-            </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
-              <div className="text-[11px] text-muted truncate">Observed Delayed (Top {shipments.length})</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-xl font-semibold font-mono tabular-nums">
-                  {delayedInSample}
-                </span>
-                <span className="text-[11px] font-mono text-muted truncate">
-                  {shipments.length > 0
-                    ? `${((delayedInSample / shipments.length) * 100).toFixed(0)}% rate`
-                    : '—'}
-                </span>
+              <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
+                    Delayed Shipments
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
+                      {delayedInSample}
+                    </span>
+                    <span className="text-[11px] text-muted font-mono tabular-nums truncate">
+                      {shipments.length > 0
+                        ? `${((delayedInSample / shipments.length) * 100).toFixed(0)}% of ${shipments.length}`
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+                <span className="w-1.5 h-7 rounded-[1px] bg-warn/75 shrink-0" />
               </div>
-            </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
-              <div className="text-[11px] text-muted truncate">Peak Warehouse Util.</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-xl font-semibold font-mono tabular-nums">
-                  {peakWarehouse
-                    ? `${peakWarehouse.capacity_utilization_pct.toFixed(1)}%`
-                    : '—'}
-                </span>
-                <span className="text-[11px] font-medium text-warn truncate">
-                  {peakWarehouse ? peakWarehouse.warehouse_id : '—'}
-                </span>
+              <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
+                    Peak Hub Utilization
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
+                      {peakWarehouse
+                        ? `${peakWarehouse.capacity_utilization_pct.toFixed(1)}%`
+                        : '—'}
+                    </span>
+                    <span className="text-[11px] text-warn font-mono truncate">
+                      {peakWarehouse ? peakWarehouse.warehouse_id : '—'}
+                    </span>
+                  </div>
+                </div>
+                <span className="w-1.5 h-7 rounded-[1px] bg-brand/80 shrink-0" />
               </div>
-            </div>
 
-            <div className="bg-panel border border-line rounded-lg p-3 min-w-0">
-              <div className="text-[11px] text-muted truncate">Active Carrier Catalog</div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-xl font-semibold font-mono tabular-nums">
-                  {carriers.length}
-                </span>
-                <span className="text-[11px] text-ok truncate">Air · Sea · Rail · Road</span>
+              <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
+                    Carrier Network
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
+                      {carriers.length}
+                    </span>
+                    <span className="text-[11px] text-muted font-mono truncate">
+                      4 freight modes
+                    </span>
+                  </div>
+                </div>
+                <span className="w-1.5 h-7 rounded-[1px] bg-ok/75 shrink-0" />
               </div>
-            </div>
-          </section>
-        )}
+            </section>
 
-        {/* Active View */}
-        {activeTab === 'overview' && (
-          <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-4 p-5 items-start">
-            <div className="xl:col-span-7 space-y-4 min-w-0">
-              <CorridorMap
-                shipments={filteredShipments}
-                warehouses={warehouses}
-                selectedShipmentId={selectedShipment?.shipment_id ?? null}
-                onSelectShipment={setSelectedShipmentId}
-              />
-              <ShipmentTable
-                shipments={filteredShipments}
-                selectedShipmentId={selectedShipment?.shipment_id ?? null}
-                onSelectShipment={setSelectedShipmentId}
-                isLoading={shipmentsQuery.isLoading}
-              />
-            </div>
+            {/* Primary Canvas (Gaia Map + Object Table) + Docked Object Inspector */}
+            <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-0">
+              <div className="xl:col-span-7 2xl:col-span-8 flex flex-col divide-y divide-line min-w-0 min-h-0 lg:overflow-y-auto">
+                <CorridorMap
+                  shipments={filteredShipments}
+                  warehouses={warehouses}
+                  selectedShipmentId={selectedShipment?.shipment_id ?? null}
+                  onSelectShipment={setSelectedShipmentId}
+                />
+                <ShipmentTable
+                  shipments={filteredShipments}
+                  selectedShipmentId={selectedShipment?.shipment_id ?? null}
+                  onSelectShipment={setSelectedShipmentId}
+                  isLoading={shipmentsQuery.isLoading}
+                />
+              </div>
 
-            <div className="xl:col-span-5 min-w-0">
-              <ShipmentInspector
-                key={selectedShipment?.shipment_id ?? 'empty'}
-                shipment={selectedShipment}
-                carriers={carriers}
-                onAskCopilot={(prompt) => {
-                  setPendingCopilotPrompt(prompt);
-                  setActiveTab('copilot');
-                }}
-              />
+              <aside className="xl:col-span-5 2xl:col-span-4 border-t xl:border-t-0 xl:border-l border-line bg-panel min-w-0 lg:overflow-y-auto">
+                <ShipmentInspector
+                  key={selectedShipment?.shipment_id ?? 'empty'}
+                  shipment={selectedShipment}
+                  carriers={carriers}
+                  onAskCopilot={(prompt) => {
+                    setPendingCopilotPrompt(prompt);
+                    setActiveTab('copilot');
+                  }}
+                />
+              </aside>
             </div>
           </div>
         )}
 
         {activeTab === 'warehouses' && (
-          <WarehousesView
-            warehouses={warehouses}
-            isLoading={warehousesQuery.isLoading}
-          />
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <WarehousesView
+              warehouses={warehouses}
+              isLoading={warehousesQuery.isLoading}
+            />
+          </div>
         )}
 
         {/* Keep CopilotView mounted so chat history & in-flight tool turns survive tab switches */}
-        <div className={activeTab === 'copilot' ? 'flex-1 flex flex-col' : 'hidden'}>
+        <div
+          className={
+            activeTab === 'copilot'
+              ? 'flex-1 flex flex-col min-h-0 overflow-hidden'
+              : 'hidden'
+          }
+        >
           <CopilotView
             initialPrompt={pendingCopilotPrompt}
             onConsumeInitialPrompt={handleConsumePrompt}
