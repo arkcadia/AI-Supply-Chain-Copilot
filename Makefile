@@ -1,4 +1,4 @@
-.PHONY: install lint format test up down logs seed train eval run-api run-mcp run-ui run-web clean
+.PHONY: dev bootstrap install lint format test up down logs seed train eval run-api run-mcp run-ui run-web clean
 
 UV ?= uv
 
@@ -11,8 +11,15 @@ ifeq ($(shell uname -s),Darwin)
 endif
 export MLFLOW_DISABLE_AGENT_HINT := 1
 
+dev:
+	./scripts/dev.sh
+
+bootstrap:
+	$(UV) run python -m scripts.bootstrap --from-db
+
 install:
 	$(UV) sync --extra dev
+	cd frontend && npm ci
 
 lint:
 	$(UV) run ruff check .

@@ -48,6 +48,54 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
+  ollama_init:
+    image: ollama/ollama:latest
+    container_name: sc-copilot-ollama-init
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until ollama list >/dev/null 2>&1; do
+          sleep 2
+        done
+        if ! ollama list | grep -q "^$${OLLAMA_MODEL}"; then
+          ollama pull "$${OLLAMA_MODEL}"
+        fi
+    depends_on:
+      ollama:
+        condition: service_started
+
+  bootstrap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sc-copilot-bootstrap
+    restart: "no"
+    command: ["python", "-m", "scripts.bootstrap", "--from-db"]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-supply_chain}
+      POSTGRES_USER: ${POSTGRES_USER:-copilot_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot_admin_dev}
+      READONLY_DB_USER: ${READONLY_DB_USER:-readonly_user}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-readonly_dev_pass}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_ARTIFACT_DIR: /app/models
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    volumes:
+      - model_artifacts:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
   mcp_server:
     build:
       context: .
@@ -75,8 +123,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      mlflow:
-        condition: service_started
+      bootstrap:
+        condition: service_completed_successfully
 
   api:
     build:
@@ -110,8 +158,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      mlflow:
-        condition: service_started
+      bootstrap:
+        condition: service_completed_successfully
       mcp_server:
         condition: service_started
       ollama:

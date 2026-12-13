@@ -122,25 +122,29 @@ The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server
 
 ## Quickstart
 
-Requires Docker and Docker Compose v2. No external API keys are needed.
+### Option A — Full stack with Docker Compose (1 command)
+
+Requires Docker and Docker Compose v2. No `.env` setup or external API keys are needed:
 
 ```bash
-# 1. Copy local-first environment defaults
-cp .env.example .env
-
-# 2. Build and start PostgreSQL+pgvector, MLflow, Ollama, FastMCP, FastAPI, Control Tower Web UI, and Streamlit
 docker compose up --build -d
-
-# 3. Seed PostgreSQL + pgvector docs, train the XGBoost model, and pull the local Ollama model
-docker compose exec api python -m data.generator --seed 42 --load-db && \
-docker compose exec api python -m src.rag.ingest && \
-docker compose exec api python -m src.ml.train --from-db && \
-docker compose exec ollama ollama pull llama3.1:8b
 ```
+
+On first boot, the `bootstrap` and `ollama_init` init containers automatically seed PostgreSQL + `pgvector`, embed all 10 SLA/SOP playbooks, train the XGBoost model, and pull the local Ollama model (`llama3.1:8b`). Subsequent startups detect existing data/artifacts and skip directly to serving.
+
+### Option B — Local dev without Docker (1 command)
+
+Requires `uv` and Node.js 20+:
+
+```bash
+make dev
+```
+
+`make dev` (`scripts/dev.sh`) automatically creates a local SQLite `.env` if missing, installs Python/frontend dependencies when needed, runs the idempotent `scripts/bootstrap.py` initializer, and starts both **FastAPI (`:8000`)** and the **React Control Tower (`:5173`)** together in one terminal (`Ctrl+C` stops both).
 
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
-| Control Tower Web UI | `http://localhost:3000` | React Operations Control Tower (Gaia Corridor Map, Object Inspector + TreeSHAP, Stress-Test, Reroute Staging, Hub Network, AIP Assist & Audit) |
+| Control Tower Web UI | `http://localhost:3000` (Docker) / `http://localhost:5173` (`make dev`) | React Operations Control Tower (Corridor Map, Object View + TreeSHAP, Stress-Test, Approval Ledger, Hub Network, Disruption Replay, AIP Assist) |
 | Streamlit UI | `http://localhost:8501` | Copilot Chat, Delay Risk & SHAP Inspector, What-If Simulator |
 | FastAPI Docs | `http://localhost:8000/docs` | OpenAPI / Swagger gateway |
 | FastMCP Server | `http://localhost:8001/sse` | MCP tool server (SSE transport) |
@@ -148,16 +152,16 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 ## Local development
 
+Individual task targets remain available in `Makefile` when working on specific layers:
+
 ```bash
-uv sync --extra dev                             # Install runtime and dev dependencies
-make seed                                       # Seed local relational DB + RAG embeddings
-make train                                      # Train XGBoost and log to local MLflow SQLite backend
-make eval                                       # Run 18-case non-regression benchmark (mock mode)
-make lint                                       # Run ruff check .
-make test                                       # Run full pytest suite (42 tests)
-make run-api                                    # Start FastAPI gateway on http://localhost:8000
-make run-web                                    # Start React Control Tower dev server on http://localhost:5173
-cd frontend && npm test && npm run typecheck && npm run build  # Run Vitest (16 tests), tsc, and production build
+make dev                     # One-command local bootstrap + FastAPI (:8000) + React UI (:5173)
+make bootstrap               # Idempotently seed DB, ingest RAG docs, and train XGBoost
+make lint                    # Run ruff check .
+make test                    # Run full pytest suite
+make eval                    # Run 18-case non-regression benchmark (mock mode)
+cd frontend && npm test && npm run typecheck && npm run build  # Frontend unit tests, tsc, and build
+cd frontend && npm run test:e2e                                # Playwright Chromium E2E tests
 ```
 
 To use an OpenAI-compatible provider instead of Ollama, set `LLM_PROVIDER=openai`, `OPENAI_API_BASE`, `OPENAI_API_KEY`, and `OPENAI_MODEL` in `.env`.
