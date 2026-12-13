@@ -1,7 +1,10 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from './client';
 import type {
   ChatRequest,
+  CreateProposalInput,
+  DecideProposalInput,
+  ProposalStatus,
   ShipmentFeatures,
   ShipmentSummary,
   SimulateScenarioInput,
@@ -118,5 +121,40 @@ export function useScenarioSimulation(payload: SimulateScenarioInput | null) {
 export function useCopilotChat() {
   return useMutation({
     mutationFn: (payload: ChatRequest) => apiClient.chat(payload),
+  });
+}
+
+export function useProposals(status?: ProposalStatus, limit = 50) {
+  return useQuery({
+    queryKey: ['proposals', status ?? 'all', limit],
+    queryFn: () => apiClient.listProposals(status, limit),
+    staleTime: 15_000,
+    retry: 1,
+  });
+}
+
+export function useCreateProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateProposalInput) => apiClient.createProposal(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proposals'] });
+    },
+  });
+}
+
+export function useDecideProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      proposalId,
+      payload,
+    }: {
+      proposalId: string;
+      payload: DecideProposalInput;
+    }) => apiClient.decideProposal(proposalId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['proposals'] });
+    },
   });
 }

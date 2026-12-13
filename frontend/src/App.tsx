@@ -10,6 +10,7 @@ import {
   useCarriers,
   useHealth,
   useModelInfo,
+  useProposals,
   useShipments,
   useWarehouses,
 } from './api/queries';
@@ -18,6 +19,7 @@ import { CorridorMap } from './components/map/CorridorMap';
 import { ShipmentTable } from './components/shipments/ShipmentTable';
 import { ShipmentInspector } from './components/inspector/ShipmentInspector';
 import { WarehousesView } from './components/warehouses/WarehousesView';
+import { ProposalsView } from './components/proposals/ProposalsView';
 import { CopilotView } from './components/copilot/CopilotView';
 import { riskFromCongestion } from './lib/geo';
 
@@ -37,10 +39,17 @@ export function App() {
   const shipmentsQuery = useShipments(80);
   const carriersQuery = useCarriers();
   const warehousesQuery = useWarehouses();
+  const proposalsQuery = useProposals();
 
   const shipments = shipmentsQuery.data ?? [];
   const carriers = carriersQuery.data ?? [];
   const warehouses = warehousesQuery.data ?? [];
+  const proposals = proposalsQuery.data ?? [];
+
+  const pendingProposalCount = useMemo(
+    () => proposals.filter((p) => p.status === 'pending').length,
+    [proposals]
+  );
 
   const counts = useMemo(() => {
     let high = 0;
@@ -94,19 +103,24 @@ export function App() {
     shipmentsQuery.isFetching ||
     warehousesQuery.isFetching ||
     carriersQuery.isFetching ||
-    modelQuery.isFetching;
+    modelQuery.isFetching ||
+    proposalsQuery.isFetching;
 
   const activeError =
     activeTab === 'warehouses'
       ? warehousesQuery.error
-      : shipmentsQuery.error ?? warehousesQuery.error;
+      : activeTab === 'approvals'
+        ? proposalsQuery.error
+        : shipmentsQuery.error ?? warehousesQuery.error;
 
   const moduleLabel =
     activeTab === 'overview'
       ? 'Control Tower'
       : activeTab === 'warehouses'
         ? 'Hub Network'
-        : 'AIP Assist';
+        : activeTab === 'approvals'
+          ? 'Approval Ledger'
+          : 'AIP Assist';
 
   const filterChips: Array<{
     id: RiskFilter;
@@ -128,6 +142,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         alertWarehouseCount={alertWarehouses.length}
+        pendingProposalCount={pendingProposalCount}
         health={healthQuery.data}
         healthError={healthQuery.isError}
         modelInfo={modelQuery.data}
@@ -230,6 +245,7 @@ export function App() {
                 void shipmentsQuery.refetch();
                 void carriersQuery.refetch();
                 void warehousesQuery.refetch();
+                void proposalsQuery.refetch();
               }}
               className="ui-btn inline-flex items-center gap-1.5 px-2 h-7 rounded-[3px] border border-line bg-panel hover:bg-elevated text-[11px] text-muted hover:text-ink cursor-pointer"
             >
@@ -381,10 +397,12 @@ export function App() {
                   key={selectedShipment?.shipment_id ?? 'empty'}
                   shipment={selectedShipment}
                   carriers={carriers}
+                  proposals={proposals}
                   onAskCopilot={(prompt) => {
                     setPendingCopilotPrompt(prompt);
                     setActiveTab('copilot');
                   }}
+                  onOpenApprovals={() => setActiveTab('approvals')}
                 />
               </aside>
             </div>
@@ -396,6 +414,19 @@ export function App() {
             <WarehousesView
               warehouses={warehouses}
               isLoading={warehousesQuery.isLoading}
+            />
+          </div>
+        )}
+
+        {activeTab === 'approvals' && (
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <ProposalsView
+              proposals={proposals}
+              isLoading={proposalsQuery.isLoading}
+              onSelectShipment={(shipmentId) => {
+                setSelectedShipmentId(shipmentId);
+                setActiveTab('overview');
+              }}
             />
           </div>
         )}

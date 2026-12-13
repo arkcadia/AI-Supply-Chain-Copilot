@@ -2,9 +2,13 @@ import type {
   Carrier,
   ChatRequest,
   ChatResponse,
+  CreateProposalInput,
+  DecideProposalInput,
   DelayPrediction,
   HealthResponse,
   ModelInfoResponse,
+  ProposalStatus,
+  RerouteProposal,
   ShipmentFeatures,
   ShipmentSummary,
   SimulateScenarioInput,
@@ -101,5 +105,28 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  listProposals(status?: ProposalStatus, limit = 50): Promise<RerouteProposal[]> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set('status', status);
+    return request<RerouteProposal[]>(`/api/v1/proposals?${params.toString()}`);
+  },
+  createProposal(payload: CreateProposalInput): Promise<RerouteProposal> {
+    return request<RerouteProposal>('/api/v1/proposals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  decideProposal(
+    proposalId: string,
+    payload: DecideProposalInput
+  ): Promise<RerouteProposal> {
+    return request<RerouteProposal>(
+      `/api/v1/proposals/${encodeURIComponent(proposalId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    );
   },
 };

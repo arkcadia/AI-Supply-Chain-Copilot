@@ -69,6 +69,37 @@ CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding_hnsw
     ON document_chunks USING hnsw (embedding vector_cosine_ops);
 
+-- 6. Reroute Action Proposals & Human-in-the-Loop Approval Ledger
+CREATE TABLE IF NOT EXISTS reroute_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    shipment_id TEXT NOT NULL REFERENCES shipments(shipment_id),
+    supplier_name TEXT NOT NULL,
+    warehouse_name TEXT NOT NULL,
+    baseline_carrier_id TEXT NOT NULL,
+    baseline_carrier_name TEXT NOT NULL,
+    baseline_mode TEXT NOT NULL,
+    target_carrier_id TEXT NOT NULL REFERENCES carriers(carrier_id),
+    target_carrier_name TEXT NOT NULL,
+    target_mode TEXT NOT NULL,
+    baseline_delay_probability DOUBLE PRECISION NOT NULL,
+    projected_delay_probability DOUBLE PRECISION NOT NULL,
+    delay_probability_delta DOUBLE PRECISION NOT NULL,
+    baseline_cost_usd DOUBLE PRECISION NOT NULL,
+    projected_cost_usd DOUBLE PRECISION NOT NULL,
+    cost_delta_usd DOUBLE PRECISION NOT NULL,
+    approval_level TEXT NOT NULL,
+    recommendation TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    requested_by TEXT NOT NULL DEFAULT 'Control Tower Operator',
+    decided_by TEXT,
+    decision_note TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_reroute_proposals_status ON reroute_proposals(status);
+CREATE INDEX IF NOT EXISTS idx_reroute_proposals_shipment ON reroute_proposals(shipment_id);
+
 -- =============================================================================
 -- Dedicated Read-Only SQL Role (Layer 2 Guardrail for Text-to-SQL MCP Tool)
 -- =============================================================================

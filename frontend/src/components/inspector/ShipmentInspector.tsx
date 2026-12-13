@@ -3,18 +3,21 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Loader2,
   RotateCcw,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import type {
   Carrier,
+  RerouteProposal,
   ShipmentFeatures,
   ShipmentSummary,
   TransportMode,
 } from '../../api/types';
 import {
   shipmentToFeatures,
+  useCreateProposal,
   useCustomDelayPrediction,
   useDelayPrediction,
   useScenarioSimulation,
@@ -24,7 +27,9 @@ import { formatApprovalLevel } from '../../lib/geo';
 interface ShipmentInspectorProps {
   shipment: ShipmentSummary | null;
   carriers: Carrier[];
+  proposals?: RerouteProposal[];
   onAskCopilot?: (prompt: string) => void;
+  onOpenApprovals?: () => void;
 }
 
 const MODES: TransportMode[] = ['Sea', 'Air', 'Rail', 'Road'];
@@ -76,14 +81,18 @@ export function buildShipmentCopilotPrompt(shipment: ShipmentSummary): string {
 export function ShipmentInspector({
   shipment,
   carriers,
+  proposals = [],
   onAskCopilot,
+  onOpenApprovals,
 }: ShipmentInspectorProps) {
   const [targetMode, setTargetMode] = useState<TransportMode>(() =>
     shipment?.carrier_mode === 'Air' ? 'Sea' : 'Air'
   );
   const [targetCarrierId, setTargetCarrierId] = useState<string>('');
   const [stressMode, setStressMode] = useState<boolean>(false);
-  const [stagedProposalKey, setStagedProposalKey] = useState<string | null>(null);
+  const [createdProposal, setCreatedProposal] = useState<RerouteProposal | null>(null);
+  const [proposalError, setProposalError] = useState<string | null>(null);
+  const createProposalMutation = useCreateProposal();
   const [customFeatures, setCustomFeatures] = useState<ShipmentFeatures | null>(() =>
     shipment ? shipmentToFeatures(shipment) : null
   );
@@ -95,12 +104,14 @@ export function ShipmentInspector({
     if (!shipment) {
       setCustomFeatures(null);
       setDebouncedFeatures(null);
-      setStagedProposalKey(null);
+      setCreatedProposal(null);
+      setProposalError(null);
       return;
     }
     setTargetCarrierId('');
     setTargetMode(shipment.carrier_mode === 'Air' ? 'Sea' : 'Air');
-    setStagedProposalKey(null);
+    setCreatedProposal(null);
+    setProposalError(null);
     const base = shipmentToFeatures(shipment);
     setCustomFeatures(base);
     setDebouncedFeatures(base);
@@ -152,6 +163,26 @@ export function ShipmentInspector({
     }));
   }, [pred]);
 
+  const matchedProposal = useMemo(() => {
+    if (!shipment || !sim) return null;
+    if (
+      createdProposal &&
+      createdProposal.shipment_id === shipment.shipment_id &&
+      createdProposal.target_carrier_id === sim.alternative.carrier_id &&
+      createdProposal.target_mode === sim.alternative.mode
+    ) {
+      return createdProposal;
+    }
+    return (
+      proposals.find(
+        (p) =>
+          p.shipment_id === shipment.shipment_id &&
+          p.target_carrier_id === sim.alternative.carrier_id &&
+          p.target_mode === sim.alternative.mode
+      ) ?? null
+    );
+  }, [shipment, sim, createdProposal, proposals]);
+
   if (!shipment) {
     return (
       <div className="p-8 text-xs font-mono text-muted text-center">
@@ -166,11 +197,23 @@ export function ShipmentInspector({
       ? (pred.delay_probability - basePred.delay_probability) * 100
       : null;
 
-  const currentProposalKey = sim
-    ? `${shipment.shipment_id}:${sim.alternative.carrier_id}:${sim.alternative.mode}`
-    : null;
-  const isProposalStaged =
-    currentProposalKey !== null && stagedProposalKey === currentProposalKey;
+  async function handleStageProposal() {
+    if (!shipment || !sim || createProposalMutation.isPending) return;
+    setProposalError(null);
+    try {
+      const saved = await createProposalMutation.mutateAsync({
+        shipment_id: shipment.shipment_id,
+        new_carrier_id: targetCarrierId || null,
+        new_mode: targetCarrierId ? null : targetMode,
+        requested_by: 'Control Tower Operator',
+      });
+      setCreatedProposal(saved);
+    } catch (err) {
+      setProposalError(
+        err instanceof Error ? err.message : 'Failed to stage reroute proposal'
+      );
+    }
+  }
 
   function updateCustomField<K extends keyof ShipmentFeatures>(
     key: K,
@@ -550,7 +593,8 @@ export function ShipmentInspector({
                 onClick={() => {
                   setTargetCarrierId('');
                   setTargetMode(mode);
-                  setStagedProposalKey(null);
+                  setCreatedProposal(null);
+                  setProposalError(null);
                 }}
                 className={`ui-btn h-7 rounded-[2px] text-[11px] font-mono font-medium border cursor-pointer ${
                   active
@@ -570,7 +614,8 @@ export function ShipmentInspector({
             value={targetCarrierId}
             onChange={(e) => {
               setTargetCarrierId(e.target.value);
-              setStagedProposalKey(null);
+              setCreatedProposal(null);
+              setProposalError(null);
             }}
             aria-label="Override specific carrier"
             className="w-full text-xs px-2.5 h-8 rounded-[3px] bg-well border border-line text-ink focus:outline-none focus:border-brand"
@@ -667,27 +712,47 @@ export function ShipmentInspector({
                   {sim.recommendation}
                 </p>
 
-                <div className="pt-1 flex items-center justify-between gap-2">
-                  {isProposalStaged ? (
-                    <div className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] bg-ok/12 border border-ok/35 text-ok text-[11px]">
-                      <span className="inline-flex items-center gap-1.5 font-medium">
+                <div className="pt-1 space-y-1.5">
+                  {proposalError && (
+                    <div className="text-[11px] text-risk">{proposalError}</div>
+                  )}
+                  {matchedProposal ? (
+                    <div
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] border text-[11px] ${
+                        matchedProposal.status === 'approved'
+                          ? 'bg-ok/12 border-ok/35 text-ok'
+                          : matchedProposal.status === 'rejected'
+                            ? 'bg-risk/12 border-risk/35 text-risk'
+                            : 'bg-warn/12 border-warn/35 text-warn'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium truncate">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        Staged for {approvalBadge.label}
+                        <span className="font-mono">{matchedProposal.proposal_id}</span>
+                        <span>
+                          · {matchedProposal.status.toUpperCase()} ({approvalBadge.label})
+                        </span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setStagedProposalKey(null)}
-                        className="font-mono text-[10px] underline hover:opacity-80 cursor-pointer"
-                      >
-                        Withdraw
-                      </button>
+                      {onOpenApprovals && (
+                        <button
+                          type="button"
+                          onClick={onOpenApprovals}
+                          className="font-mono text-[10px] underline hover:opacity-80 shrink-0 cursor-pointer"
+                        >
+                          Open Ledger
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setStagedProposalKey(currentProposalKey)}
-                      className="ui-btn w-full h-8 rounded-[3px] bg-brand hover:opacity-95 text-brand-ink text-xs font-medium cursor-pointer"
+                      disabled={createProposalMutation.isPending}
+                      onClick={() => void handleStageProposal()}
+                      className="ui-btn w-full h-8 rounded-[3px] bg-brand hover:opacity-95 disabled:opacity-50 text-brand-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
+                      {createProposalMutation.isPending && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
                       Stage Reroute to {sim.alternative.mode} ({sim.alternative.carrier_name})
                     </button>
                   )}
