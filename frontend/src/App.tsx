@@ -2,21 +2,30 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ChevronRight,
-  Database,
   Maximize2,
   RefreshCw,
+  RotateCcw,
   Sparkles,
   X,
+  Zap,
 } from 'lucide-react';
 import {
+  useApplyDisruption,
   useCarriers,
+  useDisruptions,
   useHealth,
+  useModelHealth,
   useModelInfo,
   useProposals,
+  useResetDisruption,
   useShipments,
   useWarehouses,
 } from './api/queries';
 import { Sidebar, type NavTab, type RiskFilter } from './components/layout/Sidebar';
+import {
+  DisruptionControl,
+  ModelHealthControl,
+} from './components/layout/TelemetryControls';
 import { CorridorMap } from './components/map/CorridorMap';
 import { ShipmentTable } from './components/shipments/ShipmentTable';
 import { ShipmentInspector } from './components/inspector/ShipmentInspector';
@@ -40,10 +49,14 @@ export function App() {
 
   const healthQuery = useHealth();
   const modelQuery = useModelInfo();
+  const modelHealthQuery = useModelHealth();
   const shipmentsQuery = useShipments(80);
   const carriersQuery = useCarriers();
   const warehousesQuery = useWarehouses();
   const proposalsQuery = useProposals();
+  const disruptionsQuery = useDisruptions();
+  const applyDisruptionMutation = useApplyDisruption();
+  const resetDisruptionMutation = useResetDisruption();
 
   const shipments = shipmentsQuery.data ?? [];
   const carriers = carriersQuery.data ?? [];
@@ -126,7 +139,9 @@ export function App() {
     warehousesQuery.isFetching ||
     carriersQuery.isFetching ||
     modelQuery.isFetching ||
-    proposalsQuery.isFetching;
+    modelHealthQuery.isFetching ||
+    proposalsQuery.isFetching ||
+    disruptionsQuery.isFetching;
 
   const activeError =
     activeTab === 'warehouses'
@@ -234,33 +249,22 @@ export function App() {
             </div>
           )}
 
-          {/* Right: Live Telemetry Pill + AIP Shortcut + Sync */}
+          {/* Right: Disruption Injector + Model Health Popover + AIP Drawer + Sync */}
           <div className="flex items-center gap-2 shrink-0">
-            <div
-              className="hidden xl:flex items-center gap-1.5 px-2 h-6 rounded-[2px] bg-well border border-line text-[11px] font-mono text-muted"
-              title={
-                modelQuery.data
-                  ? `Model ${modelQuery.data.model_version}${
-                      typeof modelQuery.data.metrics?.roc_auc === 'number'
-                        ? ` · ROC-AUC ${modelQuery.data.metrics.roc_auc.toFixed(3)}`
-                        : ''
-                    }`
-                  : 'Ontology Telemetry'
+            <DisruptionControl
+              disruptions={disruptionsQuery.data}
+              isBusy={
+                applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
               }
-            >
-              <Database className="w-3 h-3 text-muted" />
-              <span className={isHealthy ? 'text-ok' : 'text-risk'}>
-                {isHealthy ? 'LIVE' : 'OFFLINE'}
-              </span>
-              {typeof modelQuery.data?.metrics?.roc_auc === 'number' && (
-                <>
-                  <span className="text-line">|</span>
-                  <span className="tabular-nums">
-                    AUC {modelQuery.data.metrics.roc_auc.toFixed(2)}
-                  </span>
-                </>
-              )}
-            </div>
+              onApply={(presetId) => applyDisruptionMutation.mutate(presetId)}
+              onReset={() => resetDisruptionMutation.mutate()}
+            />
+
+            <ModelHealthControl
+              isHealthy={isHealthy}
+              modelInfo={modelQuery.data}
+              modelHealth={modelHealthQuery.data}
+            />
 
             {activeTab !== 'copilot' && (
               <button
@@ -282,10 +286,12 @@ export function App() {
               onClick={() => {
                 void healthQuery.refetch();
                 void modelQuery.refetch();
+                void modelHealthQuery.refetch();
                 void shipmentsQuery.refetch();
                 void carriersQuery.refetch();
                 void warehousesQuery.refetch();
                 void proposalsQuery.refetch();
+                void disruptionsQuery.refetch();
               }}
               className="ui-btn inline-flex items-center gap-1.5 px-2 h-7 rounded-[3px] border border-line bg-panel hover:bg-elevated text-[11px] text-muted hover:text-ink cursor-pointer"
             >
@@ -294,6 +300,33 @@ export function App() {
             </button>
           </div>
         </header>
+
+        {/* Active Disruption Replay Banner */}
+        {disruptionsQuery.data?.active_preset && (
+          <div className="px-4 py-1.5 bg-warn/12 border-b border-warn/40 text-xs text-warn flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Zap className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider shrink-0">
+                Disruption Replay Active
+              </span>
+              <span className="text-ink font-medium truncate">
+                {disruptionsQuery.data.active_preset.name}
+              </span>
+              <span className="text-muted hidden md:inline truncate">
+                — {disruptionsQuery.data.active_preset.description}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={resetDisruptionMutation.isPending}
+              onClick={() => resetDisruptionMutation.mutate()}
+              className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] bg-panel border border-warn/45 text-[11px] text-ink hover:bg-elevated shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Baseline
+            </button>
+          </div>
+        )}
 
         {/* Backend Unreachable Alert Strip */}
         {activeError && (

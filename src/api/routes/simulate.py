@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from src.api.disruption_state import DisruptionManager, get_disruption_manager
 from src.api.routes.predict import get_delay_predictor_dep
 from src.core.db import get_readonly_engine
 from src.core.logging import get_logger
@@ -22,6 +23,11 @@ router = APIRouter(prefix="/api/v1", tags=["simulation"])
 def get_readonly_engine_dep() -> Engine:
     """FastAPI dependency returning the read-only SQLAlchemy engine."""
     return get_readonly_engine()
+
+
+def get_simulate_disruption_dep() -> DisruptionManager:
+    """FastAPI dependency returning the active DisruptionManager."""
+    return get_disruption_manager()
 
 
 @router.post("/simulate", response_model=SimulationResult)
@@ -43,8 +49,9 @@ def simulate_whatif(
 def list_shipments(
     limit: int = Query(default=50, ge=1, le=200),
     engine: Engine = Depends(get_readonly_engine_dep),
+    disruptions: DisruptionManager = Depends(get_simulate_disruption_dep),
 ) -> list[dict[str, Any]]:
-    """Read-only shipment summary list for UI selectors (keeps Streamlit strictly thin)."""
+    """Read-only shipment summary list for UI selectors (with active disruption overlay)."""
     sql = text(
         """
         SELECT
@@ -89,7 +96,11 @@ def list_shipments(
             }
             if "is_delayed" in item:
                 item["is_delayed"] = bool(item["is_delayed"])
-            result.append(item)
+            result.append(disruptions.apply_to_shipment(item))
+        if disruptions.active_preset is not None:
+            result.sort(
+                key=lambda s: (-float(s["port_congestion_index"]), str(s["shipment_id"]))
+            )
         return result
     except Exception as exc:  # pragma: no cover - defensive guard
         logger.exception("Failed to list shipments")
@@ -117,6 +128,7 @@ def list_carriers(
 @router.get("/warehouses")
 def list_warehouses(
     engine: Engine = Depends(get_readonly_engine_dep),
+    disruptions: DisruptionManager = Depends(get_simulate_disruption_dep),
 ) -> list[dict[str, Any]]:
     """Read-only warehouse catalog with live shipment volume and congestion aggregates."""
     sql = text(
@@ -138,18 +150,24 @@ def list_warehouses(
     try:
         with engine.connect() as conn:
             rows = conn.execute(sql).mappings().all()
-        return [
-            {
-                "warehouse_id": str(r["warehouse_id"]),
-                "name": str(r["name"]),
-                "region": str(r["region"]),
-                "capacity_utilization_pct": float(r["capacity_utilization_pct"]),
-                "total_shipments": int(r["total_shipments"] or 0),
-                "delayed_shipments": int(r["delayed_shipments"] or 0),
-                "avg_port_congestion": round(float(r["avg_port_congestion"] or 0.0), 3),
-            }
+        items = [
+            disruptions.apply_to_warehouse(
+                {
+                    "warehouse_id": str(r["warehouse_id"]),
+                    "name": str(r["name"]),
+                    "region": str(r["region"]),
+                    "capacity_utilization_pct": float(r["capacity_utilization_pct"]),
+                    "total_shipments": int(r["total_shipments"] or 0),
+                    "delayed_shipments": int(r["delayed_shipments"] or 0),
+                    "avg_port_congestion": round(float(r["avg_port_congestion"] or 0.0), 3),
+                }
+            )
             for r in rows
         ]
+        items.sort(
+            key=lambda w: (-float(w["capacity_utilization_pct"]), str(w["warehouse_id"]))
+        )
+        return items
     except Exception as exc:  # pragma: no cover - defensive guard
         logger.exception("Failed to list warehouses")
         raise HTTPException(status_code=503, detail="Database unavailable.") from exc

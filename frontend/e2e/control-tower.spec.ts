@@ -93,8 +93,71 @@ const MOCK_WAREHOUSES = [
 
 async function mockControlTowerApi(page: Page) {
   const proposals: Array<Record<string, unknown>> = [];
+  let activeDisruptionId: string | null = null;
+  const presets = [
+    {
+      preset_id: 'peak_season_surge',
+      name: 'Q4 Peak Capacity Crunch',
+      severity: 'critical',
+      description: 'Network-wide volume spike raising port congestion (+0.18) and hub utilization (+11%).',
+      port_congestion_delta: 0.18,
+      weather_risk_delta: 0.1,
+      warehouse_util_delta: 11,
+      target_countries: [],
+      target_warehouses: [],
+      target_modes: [],
+    },
+  ];
 
-  await page.route('**/health**', async (route) => {
+  await page.route('**/api/v1/disruptions**', async (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/apply')) {
+      const body = route.request().postDataJSON() as { preset_id: string };
+      activeDisruptionId = body.preset_id;
+    } else if (url.endsWith('/reset')) {
+      activeDisruptionId = null;
+    }
+    const active = presets.find((p) => p.preset_id === activeDisruptionId) ?? null;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        active_preset_id: activeDisruptionId,
+        active_preset: active,
+        activated_at_utc: active ? '2026-12-13T12:00:00+00:00' : null,
+        presets,
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/model/health', async (route) => {
+    const shocked = activeDisruptionId !== null;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        model_version: 'e2e-v1',
+        trained_at_utc: '2026-12-13T00:00:00+00:00',
+        sample_size: 2500,
+        active_disruption_id: activeDisruptionId,
+        overall_status: shocked ? 'drift_detected' : 'nominal',
+        max_psi: shocked ? 0.312 : 0.0,
+        metrics: { roc_auc: 0.908, brier_score: 0.115 },
+        features: [
+          {
+            feature: 'port_congestion_index',
+            label: 'Port Congestion',
+            psi: shocked ? 0.312 : 0.0,
+            status: shocked ? 'drift_detected' : 'nominal',
+            baseline_mean: 0.48,
+            live_mean: shocked ? 0.66 : 0.48,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.route('**/health?*', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -357,5 +420,26 @@ test.describe('Control Tower E2E Workflows', () => {
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.getByRole('button', { name: /Switch to light mode/i }).click();
     await expect(page.locator('html')).not.toHaveClass(/dark/);
+  });
+
+  test('injects a disruption scenario, surfaces PSI drift in Model Health, and resets baseline', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Disruption scenario injector' }).click();
+    await page.getByRole('button', { name: /Q4 Peak Capacity Crunch/i }).click();
+
+    await expect(page.getByText('Disruption Replay Active')).toBeVisible();
+    await expect(page.getByText('DRIFT')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Model health and drift monitor' }).click();
+    const healthDialog = page.getByRole('dialog', {
+      name: 'Model health and feature drift telemetry',
+    });
+    await expect(healthDialog).toBeVisible();
+    await expect(healthDialog.getByText('0.312').first()).toBeVisible();
+
+    await page.getByRole('button', { name: /Reset Baseline/i }).click();
+    await expect(page.getByText('Disruption Replay Active')).toHaveCount(0);
+    await expect(page.getByText('PSI OK')).toBeVisible();
   });
 });

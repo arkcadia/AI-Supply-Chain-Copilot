@@ -5,7 +5,9 @@ import type {
   CreateProposalInput,
   DecideProposalInput,
   DelayPrediction,
+  DisruptionState,
   HealthResponse,
+  ModelHealthResponse,
   ModelInfoResponse,
   ProposalStatus,
   RerouteProposal,
@@ -226,5 +228,22 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }
     );
+  },
+  modelHealth(): Promise<ModelHealthResponse> {
+    return request<ModelHealthResponse>('/api/v1/model/health');
+  },
+  getDisruptions(): Promise<DisruptionState> {
+    return request<DisruptionState>('/api/v1/disruptions');
+  },
+  applyDisruption(presetId: string): Promise<DisruptionState> {
+    return request<DisruptionState>('/api/v1/disruptions/apply', {
+      method: 'POST',
+      body: JSON.stringify({ preset_id: presetId }),
+    });
+  },
+  resetDisruption(): Promise<DisruptionState> {
+    return request<DisruptionState>('/api/v1/disruptions/reset', {
+      method: 'POST',
+    });
   },
 };
