@@ -150,3 +150,45 @@ export interface ChatResponse {
   citations: string[];
   latency_ms: number;
 }
+
+export type ProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CreateProposalInput {
+  shipment_id: string;
+  new_carrier_id?: string | null;
+  new_mode?: TransportMode | null;
+  requested_by?: string;
+}
+
+export interface DecideProposalInput {
+  status: 'approved' | 'rejected';
+  decided_by?: string;
+  decision_note?: string | null;
+}
+
+export interface RerouteProposal {
+  proposal_id: string;
+  shipment_id: string;
+  supplier_name: string;
+  warehouse_name: string;
+  baseline_carrier_id: string;
+  baseline_carrier_name: string;
+  baseline_mode: TransportMode;
+  target_carrier_id: string;
+  target_carrier_name: string;
+  target_mode: TransportMode;
+  baseline_delay_probability: number;
+  projected_delay_probability: number;
+  delay_probability_delta: number;
+  baseline_cost_usd: number;
+  projected_cost_usd: number;
+  cost_delta_usd: number;
+  approval_level: ApprovalLevel;
+  recommendation: string;
+  status: ProposalStatus;
+  requested_by: string;
+  decided_by: string | null;
+  decision_note: string | null;
+  created_at: string;
+  decided_at: string | null;
+}

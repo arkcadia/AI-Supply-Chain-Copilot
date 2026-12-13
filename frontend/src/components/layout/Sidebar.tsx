@@ -1,4 +1,5 @@
 import {
+  ClipboardCheck,
   Globe2,
   Moon,
   Sparkles,
@@ -7,13 +8,14 @@ import {
 } from 'lucide-react';
 import type { HealthResponse, ModelInfoResponse } from '../../api/types';
 
-export type NavTab = 'overview' | 'warehouses' | 'copilot';
+export type NavTab = 'overview' | 'warehouses' | 'approvals' | 'copilot';
 export type RiskFilter = 'all' | 'high' | 'medium' | 'low';
 
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   alertWarehouseCount: number;
+  pendingProposalCount?: number;
   health?: HealthResponse;
   healthError: boolean;
   modelInfo?: ModelInfoResponse;
@@ -25,6 +27,7 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   alertWarehouseCount,
+  pendingProposalCount = 0,
   health,
   healthError,
   modelInfo,
@@ -52,6 +55,14 @@ export function Sidebar({
       icon: Warehouse,
       badge: alertWarehouseCount > 0 ? alertWarehouseCount : undefined,
       accent: alertWarehouseCount > 0 ? 'warn' : undefined,
+    },
+    {
+      id: 'approvals',
+      label: 'Approval Ledger',
+      shortLabel: 'Actions',
+      icon: ClipboardCheck,
+      badge: pendingProposalCount > 0 ? pendingProposalCount : undefined,
+      accent: pendingProposalCount > 0 ? 'warn' : undefined,
     },
     {
       id: 'copilot',

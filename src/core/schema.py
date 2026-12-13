@@ -135,6 +135,36 @@ document_chunks_table = Table(
     UniqueConstraint("source_file", "chunk_index", name="uq_doc_chunk"),
 )
 
+reroute_proposals_table = Table(
+    "reroute_proposals",
+    metadata,
+    Column("proposal_id", String, primary_key=True),
+    Column("shipment_id", String, ForeignKey("shipments.shipment_id"), nullable=False),
+    Column("supplier_name", String, nullable=False),
+    Column("warehouse_name", String, nullable=False),
+    Column("baseline_carrier_id", String, nullable=False),
+    Column("baseline_carrier_name", String, nullable=False),
+    Column("baseline_mode", String, nullable=False),
+    Column("target_carrier_id", String, ForeignKey("carriers.carrier_id"), nullable=False),
+    Column("target_carrier_name", String, nullable=False),
+    Column("target_mode", String, nullable=False),
+    Column("baseline_delay_probability", Float, nullable=False),
+    Column("projected_delay_probability", Float, nullable=False),
+    Column("delay_probability_delta", Float, nullable=False),
+    Column("baseline_cost_usd", Float, nullable=False),
+    Column("projected_cost_usd", Float, nullable=False),
+    Column("cost_delta_usd", Float, nullable=False),
+    Column("approval_level", String, nullable=False),
+    Column("recommendation", Text, nullable=False),
+    Column("status", String, nullable=False, default="pending"),
+    Column("requested_by", String, nullable=False, default="Control Tower Operator"),
+    Column("decided_by", String, nullable=True),
+    Column("decision_note", Text, nullable=True),
+    Column("created_at", String, nullable=False),
+    Column("decided_at", String, nullable=True),
+    CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_prop_status"),
+)
+
 
 def init_schema(engine: Engine) -> None:
     """Create pgvector extension (on Postgres) and ensure all schema tables exist."""
