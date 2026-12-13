@@ -192,3 +192,45 @@ export interface RerouteProposal {
   created_at: string;
   decided_at: string | null;
 }
+
+export interface DisruptionPreset {
+  preset_id: string;
+  name: string;
+  severity: 'high' | 'critical' | string;
+  description: string;
+  port_congestion_delta: number;
+  weather_risk_delta: number;
+  warehouse_util_delta: number;
+  target_countries: string[];
+  target_warehouses: string[];
+  target_modes: string[];
+}
+
+export interface DisruptionState {
+  active_preset_id: string | null;
+  active_preset: DisruptionPreset | null;
+  activated_at_utc: string | null;
+  presets: DisruptionPreset[];
+}
+
+export type DriftStatus = 'nominal' | 'watch' | 'drift_detected';
+
+export interface FeatureDriftMetric {
+  feature: string;
+  label: string;
+  psi: number;
+  status: DriftStatus;
+  baseline_mean: number;
+  live_mean: number;
+}
+
+export interface ModelHealthResponse {
+  model_version: string;
+  trained_at_utc?: string | null;
+  sample_size: number;
+  active_disruption_id: string | null;
+  overall_status: DriftStatus;
+  max_psi: number;
+  metrics: Record<string, number>;
+  features: FeatureDriftMetric[];
+}

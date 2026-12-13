@@ -58,10 +58,11 @@ The primary frontend (`frontend/`) is a React 19 + TypeScript + Tailwind CSS v4 
 
 | Module | Key Capabilities |
 | :--- | :--- |
-| **Control Tower (`Overview`)** | Compact 4-metric KPI ribbon (`Congested Corridors`, `Delayed Shipments`, `Peak Hub Utilization`, `Carrier Network`), top-bar severity filters (`All Objects`, `Critical`, `Elevated`, `Nominal`), live model AUC status, offline `d3-geo` / `world-atlas` geospatial corridor map with `30°` graticule lines and zoom/pan, and a sortable TanStack Table shipment exception queue with inline port-congestion bars. |
-| **Ontology Object View & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP diverging attribution bars, a debounced **Custom Stress-Test** slider workbench wired to `POST /api/v1/predict`, a 3-column **Action Proposal · Reroute** trade-off matrix (`POST /api/v1/simulate`) with SOP approval gates and local proposal staging, and one-click `Ask Copilot about <shipment_id>` escalation. |
+| **Control Tower (`Overview`)** | Compact 4-metric KPI ribbon (`Congested Corridors`, `Delayed Shipments`, `Peak Hub Utilization`, `Carrier Network`), top-bar severity filters (`All Objects`, `Critical`, `Elevated`, `Nominal`), **Disruption Scenario Injector** (`East Asia Typhoon`, `US-West Port Strike`, `Maritime Chokepoint`, `Q4 Peak Crunch`), interactive **Model Health & PSI Drift** popover, offline `d3-geo` / `world-atlas` corridor map with clickable hub cross-filtering, and a sortable TanStack Table exception queue. |
+| **Ontology Object View & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP diverging attribution bars, a debounced **Custom Stress-Test** slider workbench wired to `POST /api/v1/predict`, a 3-column **Action Proposal · Reroute** trade-off matrix (`POST /api/v1/simulate`) with persistent proposal staging (`POST /api/v1/proposals`), and one-click `Ask Copilot about <shipment_id>` escalation. |
+| **Approval Ledger (`Approvals`)** | Persistent human-in-the-loop action queue backed by the `reroute_proposals` table with status filters (`All`, `Pending`, `Approved`, `Rejected`), reviewer attribution, optional decision notes, and `PATCH /api/v1/proposals/{id}` sign-off with conflict protection. |
 | **Hub Network (`Warehouses`)** | Network-wide hub load summary strip, Recharts utilization bar chart with `85%` Alert and `90%` Overflow thresholds, and per-hub object cards with delay rates, average port congestion, and overflow divert targets. |
-| **AIP Assist & Logic Audit (`Copilot`)** | Natural-language console with capability-tagged starter prompts (`SQL ANALYTICS`, `SLA CONTRACT`, `WHAT-IF SIM`, `SOP PLAYBOOK`), pre-filled escalation handoffs from the Control Tower, and a docked **Logic Provenance & Audit** drawer exposing `Tool Trace`, verified `Read-Only SQL`, and `RAG Citations`. |
+| **AIP Assist & Logic Audit (`Copilot`)** | Available both as a slide-over drawer over the Control Tower and as a full workspace tab, streaming real-time SSE `status`, `tool_result`, `token`, and `done` events from `POST /api/v1/chat/stream` into a docked **Logic Provenance & Audit** inspector (`Tool Trace`, verified `Read-Only SQL`, `RAG Citations`). |
 
 | Warehouse Hub Network | AIP Assist & Logic Provenance |
 | :---: | :---: |
@@ -97,8 +98,15 @@ The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server
 | `/health` | `GET` | Liveness status, active LLM config, and optional DB probe (`?check_db=true`) |
 | `/api/v1/predict` | `POST` | Score shipment delay probability and return top-5 SHAP risk drivers |
 | `/api/v1/model/info` | `GET` | Active model version, feature columns, and logged training metrics |
+| `/api/v1/model/health` | `GET` | Live Population Stability Index (PSI) feature drift diagnostics and calibration telemetry |
 | `/api/v1/chat` | `POST` | Run the LangGraph copilot and return answer, SQL, citations, and tool trace |
+| `/api/v1/chat/stream` | `POST` | Stream live LangGraph tool steps, SQL, citations, and answer chunks over SSE |
 | `/api/v1/simulate` | `POST` | Compare baseline vs. alternative carrier/mode cost, delay risk, and SOP approval tier |
+| `/api/v1/proposals` | `GET` / `POST` | List or create persisted reroute proposals backed by deterministic simulation |
+| `/api/v1/proposals/{id}` | `PATCH` | Approve or reject a pending reroute proposal with operator attribution and audit timestamp |
+| `/api/v1/disruptions` | `GET` | List disruption scenario presets and active shock overlay state |
+| `/api/v1/disruptions/apply` | `POST` | Activate a non-destructive disruption scenario overlay over live telemetry |
+| `/api/v1/disruptions/reset` | `POST` | Clear the active disruption overlay and restore baseline telemetry |
 | `/api/v1/shipments` | `GET` | Read-only shipment summaries with origin country & destination hub metadata |
 | `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
 | `/api/v1/warehouses` | `GET` | Read-only warehouse capacity utilization, shipment counts, and congestion aggregates |

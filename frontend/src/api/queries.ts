@@ -158,3 +158,49 @@ export function useDecideProposal() {
     },
   });
 }
+
+export function useModelHealth() {
+  return useQuery({
+    queryKey: ['model-health'],
+    queryFn: () => apiClient.modelHealth(),
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useDisruptions() {
+  return useQuery({
+    queryKey: ['disruptions'],
+    queryFn: () => apiClient.getDisruptions(),
+    staleTime: 30_000,
+    retry: 1,
+  });
+}
+
+export function useApplyDisruption() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (presetId: string) => apiClient.applyDisruption(presetId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] });
+      void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
+      void queryClient.invalidateQueries({ queryKey: ['predict'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-health'] });
+    },
+  });
+}
+
+export function useResetDisruption() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiClient.resetDisruption(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] });
+      void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
+      void queryClient.invalidateQueries({ queryKey: ['predict'] });
+      void queryClient.invalidateQueries({ queryKey: ['model-health'] });
+    },
+  });
+}
