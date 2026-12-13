@@ -3,8 +3,10 @@ import {
   AlertCircle,
   ChevronRight,
   Database,
+  Maximize2,
   RefreshCw,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {
   useCarriers,
@@ -21,13 +23,15 @@ import { ShipmentInspector } from './components/inspector/ShipmentInspector';
 import { WarehousesView } from './components/warehouses/WarehousesView';
 import { ProposalsView } from './components/proposals/ProposalsView';
 import { CopilotView } from './components/copilot/CopilotView';
-import { riskFromCongestion } from './lib/geo';
+import { WAREHOUSE_COORDS, resolveWarehouseId, riskFromCongestion } from './lib/geo';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string | null>(null);
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null);
   const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
+  const [aipDrawerOpen, setAipDrawerOpen] = useState<boolean>(false);
   const [dark, setDark] = useState<boolean>(true);
 
   useEffect(() => {
@@ -65,19 +69,37 @@ export function App() {
   }, [shipments]);
 
   const filteredShipments = useMemo(() => {
-    if (riskFilter === 'all') return shipments;
-    return shipments.filter((s) => riskFromCongestion(s) === riskFilter);
-  }, [shipments, riskFilter]);
+    return shipments.filter((s) => {
+      if (riskFilter !== 'all' && riskFromCongestion(s) !== riskFilter) return false;
+      if (selectedWarehouseId && resolveWarehouseId(s) !== selectedWarehouseId) {
+        return false;
+      }
+      return true;
+    });
+  }, [shipments, riskFilter, selectedWarehouseId]);
+
+  const selectedHubLabel = selectedWarehouseId
+    ? `${selectedWarehouseId} · ${WAREHOUSE_COORDS[selectedWarehouseId]?.label ?? selectedWarehouseId}`
+    : null;
 
   useEffect(() => {
-    if (!selectedShipmentId && shipments.length > 0) {
-      setSelectedShipmentId(shipments[0].shipment_id);
+    if (filteredShipments.length === 0) return;
+    if (
+      !selectedShipmentId ||
+      !filteredShipments.some((s) => s.shipment_id === selectedShipmentId)
+    ) {
+      setSelectedShipmentId(filteredShipments[0].shipment_id);
     }
-  }, [selectedShipmentId, shipments]);
+  }, [selectedShipmentId, filteredShipments]);
 
   const selectedShipment = useMemo(
-    () => shipments.find((s) => s.shipment_id === selectedShipmentId) ?? shipments[0] ?? null,
-    [shipments, selectedShipmentId]
+    () =>
+      filteredShipments.find((s) => s.shipment_id === selectedShipmentId) ??
+      shipments.find((s) => s.shipment_id === selectedShipmentId) ??
+      filteredShipments[0] ??
+      shipments[0] ??
+      null,
+    [filteredShipments, shipments, selectedShipmentId]
   );
 
   const alertWarehouses = useMemo(
@@ -167,34 +189,48 @@ export function App() {
             </h1>
           </div>
 
-          {/* Center: Inline Queue Severity Filters on Overview */}
+          {/* Center: Inline Queue Severity Filters + Active Hub Filter on Overview */}
           {activeTab === 'overview' && (
-            <div
-              className="hidden md:flex items-center gap-0.5 bg-well border border-line rounded-[3px] p-0.5"
-              role="group"
-              aria-label="Filter shipment queue by congestion severity"
-            >
-              {filterChips.map((chip) => {
-                const active = riskFilter === chip.id;
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => setRiskFilter(chip.id)}
-                    className={`ui-btn inline-flex items-center gap-1.5 px-2 h-6 rounded-[2px] text-[11px] cursor-pointer ${
-                      active
-                        ? 'bg-elevated text-ink font-medium border border-line'
-                        : 'text-muted hover:text-ink border border-transparent'
-                    }`}
-                  >
-                    {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
-                    <span>{chip.label}</span>
-                    <span className="font-mono tabular-nums text-[10px] text-muted">
-                      {chip.count}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="hidden md:flex items-center gap-2 min-w-0">
+              <div
+                className="flex items-center gap-0.5 bg-well border border-line rounded-[3px] p-0.5"
+                role="group"
+                aria-label="Filter shipment queue by congestion severity"
+              >
+                {filterChips.map((chip) => {
+                  const active = riskFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setRiskFilter(chip.id)}
+                      className={`ui-btn inline-flex items-center gap-1.5 px-2 h-6 rounded-[2px] text-[11px] cursor-pointer ${
+                        active
+                          ? 'bg-elevated text-ink font-medium border border-line'
+                          : 'text-muted hover:text-ink border border-transparent'
+                      }`}
+                    >
+                      {chip.dot && <span className={`w-1.5 h-1.5 rounded-full ${chip.dot}`} />}
+                      <span>{chip.label}</span>
+                      <span className="font-mono tabular-nums text-[10px] text-muted">
+                        {chip.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedHubLabel && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedWarehouseId(null)}
+                  title="Clear warehouse hub filter"
+                  className="ui-btn inline-flex items-center gap-1.5 px-2 h-6 rounded-[2px] bg-brand-soft border border-brand/40 text-brand-text font-mono text-[10px] font-medium cursor-pointer hover:opacity-85"
+                >
+                  <span>HUB: {selectedHubLabel}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
           )}
 
@@ -229,8 +265,12 @@ export function App() {
             {activeTab !== 'copilot' && (
               <button
                 type="button"
-                onClick={() => setActiveTab('copilot')}
-                className="ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border border-aip/40 bg-aip/10 hover:bg-aip/20 text-ink text-[11px] font-medium cursor-pointer"
+                onClick={() => setAipDrawerOpen((open) => !open)}
+                className={`ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border text-[11px] font-medium cursor-pointer ${
+                  aipDrawerOpen
+                    ? 'border-aip bg-aip/25 text-ink'
+                    : 'border-aip/40 bg-aip/10 hover:bg-aip/20 text-ink'
+                }`}
               >
                 <Sparkles className="w-3 h-3 text-aip" />
                 <span className="hidden sm:inline">AIP Assist</span>
@@ -383,6 +423,8 @@ export function App() {
                   warehouses={warehouses}
                   selectedShipmentId={selectedShipment?.shipment_id ?? null}
                   onSelectShipment={setSelectedShipmentId}
+                  selectedWarehouseId={selectedWarehouseId}
+                  onSelectWarehouse={setSelectedWarehouseId}
                 />
                 <ShipmentTable
                   shipments={filteredShipments}
@@ -400,7 +442,7 @@ export function App() {
                   proposals={proposals}
                   onAskCopilot={(prompt) => {
                     setPendingCopilotPrompt(prompt);
-                    setActiveTab('copilot');
+                    setAipDrawerOpen(true);
                   }}
                   onOpenApprovals={() => setActiveTab('approvals')}
                 />
@@ -431,17 +473,65 @@ export function App() {
           </div>
         )}
 
-        {/* Keep CopilotView mounted so chat history & in-flight tool turns survive tab switches */}
+        {/* Keep a single CopilotView mounted so history survives drawer <-> full tab switches */}
+        {aipDrawerOpen && activeTab !== 'copilot' && (
+          <div
+            className="fixed inset-0 bg-black/40 z-30"
+            onClick={() => setAipDrawerOpen(false)}
+            aria-hidden="true"
+          />
+        )}
         <div
+          role={aipDrawerOpen && activeTab !== 'copilot' ? 'dialog' : undefined}
+          aria-label={aipDrawerOpen && activeTab !== 'copilot' ? 'AIP Assist drawer' : undefined}
           className={
             activeTab === 'copilot'
               ? 'flex-1 flex flex-col min-h-0 overflow-hidden'
-              : 'hidden'
+              : aipDrawerOpen
+                ? 'fixed top-10 right-0 bottom-0 w-full max-w-[540px] z-40 border-l border-line bg-panel shadow-2xl flex flex-col overflow-hidden'
+                : 'hidden'
           }
         >
+          {aipDrawerOpen && activeTab !== 'copilot' && (
+            <div className="h-10 px-3.5 bg-sidebar border-b border-line flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <Sparkles className="w-3.5 h-3.5 text-aip" />
+                <span>AIP Assist</span>
+                <span className="font-mono text-[10px] text-muted font-normal">
+                  · Live SSE
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAipDrawerOpen(false);
+                    setActiveTab('copilot');
+                  }}
+                  title="Expand to full AIP Assist view"
+                  aria-label="Expand to full AIP Assist view"
+                  className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] text-[11px] text-muted hover:text-ink hover:bg-elevated cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  Expand
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAipDrawerOpen(false)}
+                  title="Close AIP Assist drawer"
+                  aria-label="Close AIP Assist drawer"
+                  className="ui-btn w-6 h-6 rounded-[2px] flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
           <CopilotView
             initialPrompt={pendingCopilotPrompt}
             onConsumeInitialPrompt={handleConsumePrompt}
+            enableStreaming
+            compact={aipDrawerOpen && activeTab !== 'copilot'}
           />
         </div>
       </main>

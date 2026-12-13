@@ -8,19 +8,28 @@ import {
   Sparkles,
   Terminal,
 } from 'lucide-react';
-import type { ChatResponse } from '../../api/types';
+import type { ChatResponse, ToolTraceItem } from '../../api/types';
+import { apiClient } from '../../api/client';
 import { useCopilotChat } from '../../api/queries';
 
 interface ChatTurn {
   id: string;
   prompt: string;
   response?: ChatResponse;
+  streamingAnswer?: string;
+  streamingStatus?: string;
+  streamingTrace?: ToolTraceItem[];
+  streamingSql?: string | null;
+  streamingCitations?: string[];
+  isStreaming?: boolean;
   error?: string;
 }
 
 interface CopilotViewProps {
   initialPrompt?: string | null;
   onConsumeInitialPrompt?: () => void;
+  enableStreaming?: boolean;
+  compact?: boolean;
 }
 
 const SAMPLE_PROMPTS: Array<{ tag: string; text: string }> = [
@@ -47,14 +56,19 @@ type DrawerTab = 'trace' | 'sql' | 'citations';
 export function CopilotView({
   initialPrompt,
   onConsumeInitialPrompt,
+  enableStreaming = false,
+  compact = false,
 }: CopilotViewProps = {}) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('trace');
   const [input, setInput] = useState('');
   const [prefilledNotice, setPrefilledNotice] = useState(false);
+  const [streamingBusy, setStreamingBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const chatMutation = useCopilotChat();
+
+  const isBusy = chatMutation.isPending || streamingBusy;
 
   useEffect(() => {
     if (!initialPrompt) return;
@@ -66,14 +80,101 @@ export function CopilotView({
 
   async function submitPrompt(promptText: string) {
     const trimmed = promptText.trim();
-    if (trimmed.length < 2 || chatMutation.isPending) return;
+    if (trimmed.length < 2 || isBusy) return;
 
     const id = `turn-${Date.now()}`;
-    setTurns((prev) => [...prev, { id, prompt: trimmed }]);
     setSelectedTurnId(id);
     setInput('');
     setPrefilledNotice(false);
 
+    if (enableStreaming) {
+      setStreamingBusy(true);
+      setTurns((prev) => [
+        ...prev,
+        {
+          id,
+          prompt: trimmed,
+          streamingAnswer: '',
+          streamingStatus: 'Routing query to ontology tools...',
+          streamingTrace: [],
+          streamingSql: null,
+          streamingCitations: [],
+          isStreaming: true,
+        },
+      ]);
+
+      try {
+        await apiClient.chatStream(
+          { message: trimmed },
+          {
+            onStatus: (data) => {
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.id === id
+                    ? { ...t, streamingStatus: data.message ?? `Stage: ${data.stage}` }
+                    : t
+                )
+              );
+            },
+            onToolResult: ({ tool, sql_executed, citations }) => {
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.id === id
+                    ? {
+                        ...t,
+                        streamingTrace: [...(t.streamingTrace ?? []), tool],
+                        streamingSql: sql_executed ?? t.streamingSql ?? null,
+                        streamingCitations: citations,
+                      }
+                    : t
+                )
+              );
+            },
+            onToken: (chunk) => {
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.id === id
+                    ? {
+                        ...t,
+                        streamingStatus: 'Streaming response...',
+                        streamingAnswer: `${t.streamingAnswer ?? ''}${chunk}`,
+                      }
+                    : t
+                )
+              );
+            },
+            onDone: (response) => {
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.id === id
+                    ? { ...t, response, isStreaming: false, streamingStatus: undefined }
+                    : t
+                )
+              );
+            },
+            onError: (detail) => {
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.id === id ? { ...t, error: detail, isStreaming: false } : t
+                )
+              );
+            },
+          }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Copilot streaming failed';
+        setTurns((prev) =>
+          prev.map((t) =>
+            t.id === id ? { ...t, error: msg, isStreaming: false } : t
+          )
+        );
+      } finally {
+        setStreamingBusy(false);
+      }
+      return;
+    }
+
+    setTurns((prev) => [...prev, { id, prompt: trimmed }]);
     try {
       const response = await chatMutation.mutateAsync({ message: trimmed });
       setTurns((prev) =>
@@ -95,34 +196,59 @@ export function CopilotView({
   const activeTurn =
     turns.find((t) => t.id === selectedTurnId) ?? turns[turns.length - 1] ?? null;
 
+  const activeTrace =
+    activeTurn?.response?.tool_trace ?? activeTurn?.streamingTrace ?? [];
+  const activeSql =
+    activeTurn?.response?.sql_executed ?? activeTurn?.streamingSql ?? null;
+  const activeCitations =
+    activeTurn?.response?.citations ?? activeTurn?.streamingCitations ?? [];
+  const hasAuditData = Boolean(
+    activeTurn?.response ||
+      activeTrace.length > 0 ||
+      activeSql ||
+      activeCitations.length > 0
+  );
+
   return (
-    <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-[640px]">
+    <div
+      className={
+        compact
+          ? 'flex-1 flex flex-col min-h-0 overflow-hidden'
+          : 'flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-[640px]'
+      }
+    >
       {/* AIP Conversation Console */}
-      <div className="xl:col-span-8 flex flex-col border-r border-line bg-panel">
-        <div className="flex-1 p-5 space-y-5 overflow-y-auto">
+      <div
+        className={
+          compact
+            ? 'flex-1 flex flex-col min-h-0 bg-panel'
+            : 'xl:col-span-8 flex flex-col border-r border-line bg-panel'
+        }
+      >
+        <div className={`flex-1 ${compact ? 'p-4' : 'p-5'} space-y-4 overflow-y-auto`}>
           {turns.length === 0 ? (
-            <div className="max-w-2xl mx-auto py-10 space-y-5">
+            <div className={`${compact ? 'py-4' : 'max-w-2xl mx-auto py-10'} space-y-4`}>
               <div className="space-y-1.5">
                 <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-aip/12 border border-aip/35 text-aip font-mono text-[10px] font-semibold uppercase tracking-wider">
                   <Sparkles className="w-3 h-3" />
                   AIP Logic Console
                 </div>
-                <h2 className="text-base font-semibold tracking-tight text-ink">
+                <h2 className="text-sm font-semibold tracking-tight text-ink">
                   Query ontology shipments, SLA terms, or reroute scenarios
                 </h2>
                 <p className="text-xs text-muted">
-                  Every answer executes read-only SQL, policy document retrieval, and XGBoost risk scoring with full tool provenance on the right.
+                  Every answer executes read-only SQL, policy document retrieval, and XGBoost risk scoring with full tool provenance.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className={`grid grid-cols-1 ${compact ? '' : 'sm:grid-cols-2'} gap-2`}>
                 {SAMPLE_PROMPTS.map((sample) => (
                   <button
                     key={sample.text}
                     type="button"
-                    disabled={chatMutation.isPending}
+                    disabled={isBusy}
                     onClick={() => void submitPrompt(sample.text)}
-                    className="ui-btn text-left p-3 rounded-[3px] bg-well border border-line hover:border-brand text-ink space-y-1.5 cursor-pointer disabled:opacity-50"
+                    className="ui-btn text-left p-2.5 rounded-[3px] bg-well border border-line hover:border-brand text-ink space-y-1 cursor-pointer disabled:opacity-50"
                   >
                     <div className="font-mono text-[9px] font-semibold uppercase tracking-wider text-brand-text">
                       {sample.tag}
@@ -133,54 +259,66 @@ export function CopilotView({
               </div>
             </div>
           ) : (
-            <div className="max-w-3xl mx-auto space-y-4">
+            <div className={`${compact ? '' : 'max-w-3xl mx-auto'} space-y-4`}>
               {turns.map((turn) => {
                 const selected = turn.id === activeTurn?.id;
+                const displayAnswer = turn.response?.answer ?? turn.streamingAnswer ?? '';
+                const toolsList =
+                  turn.response?.tools_invoked ??
+                  (turn.streamingTrace?.map((item) => item.tool_name) ?? []);
+
                 return (
                   <div key={turn.id} className="space-y-2">
                     <div className="flex justify-end">
-                      <div className="max-w-[85%] px-3.5 py-2 rounded-[3px] bg-brand text-brand-ink text-xs leading-relaxed">
+                      <div className="max-w-[88%] px-3 py-2 rounded-[3px] bg-brand text-brand-ink text-xs leading-relaxed">
                         {turn.prompt}
                       </div>
                     </div>
 
                     <div
                       onClick={() => setSelectedTurnId(turn.id)}
-                      className={`p-4 rounded-[3px] border cursor-pointer space-y-2.5 ${
+                      className={`p-3.5 rounded-[3px] border cursor-pointer space-y-2.5 ${
                         selected
                           ? 'bg-well border-brand shadow-[inset_2px_0_0_var(--accent-brand)]'
                           : 'bg-panel border-line hover:bg-well/60'
                       }`}
                     >
-                      {!turn.response && !turn.error ? (
-                        <div className="flex items-center gap-2 text-xs font-mono text-muted">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-aip" />
-                          Executing ontology tools...
-                        </div>
-                      ) : turn.error ? (
+                      {turn.error ? (
                         <div className="text-xs font-mono text-risk">
                           Error: {turn.error}
                         </div>
-                      ) : turn.response ? (
+                      ) : !turn.response && !displayAnswer ? (
+                        <div className="flex items-center gap-2 text-xs font-mono text-muted">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-aip shrink-0" />
+                          <span>{turn.streamingStatus ?? 'Executing ontology tools...'}</span>
+                        </div>
+                      ) : (
                         <>
                           <div className="text-[13px] text-ink whitespace-pre-wrap leading-relaxed">
-                            {turn.response.answer}
+                            {displayAnswer}
+                            {turn.isStreaming && (
+                              <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-aip align-middle animate-pulse" />
+                            )}
                           </div>
-                          <div className="pt-2.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-muted border-t border-line-subtle">
-                            {turn.response.tools_invoked.map((tool, i) => (
-                              <span
-                                key={`${tool}-${i}`}
-                                className="px-1.5 py-0.5 rounded-[2px] bg-sidebar border border-line text-brand-text"
-                              >
-                                {tool}
-                              </span>
-                            ))}
-                            <span className="ml-auto tabular-nums">
-                              {turn.response.latency_ms.toFixed(0)} ms
-                            </span>
-                          </div>
+                          {(toolsList.length > 0 || turn.response) && (
+                            <div className="pt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-muted border-t border-line-subtle">
+                              {toolsList.map((tool, i) => (
+                                <span
+                                  key={`${tool}-${i}`}
+                                  className="px-1.5 py-0.5 rounded-[2px] bg-sidebar border border-line text-brand-text"
+                                >
+                                  {tool}
+                                </span>
+                              ))}
+                              {turn.response && (
+                                <span className="ml-auto tabular-nums">
+                                  {turn.response.latency_ms.toFixed(0)} ms
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </>
-                      ) : null}
+                      )}
                     </div>
                   </div>
                 );
@@ -190,10 +328,10 @@ export function CopilotView({
         </div>
 
         {/* Composer */}
-        <div className="p-3.5 border-t border-line bg-sidebar">
-          <div className="max-w-3xl mx-auto space-y-2">
+        <div className="p-3 border-t border-line bg-sidebar shrink-0">
+          <div className={`${compact ? '' : 'max-w-3xl mx-auto'} space-y-2`}>
             {prefilledNotice && (
-              <div className="flex items-center justify-between text-xs px-3 py-1.5 rounded-[3px] bg-aip/12 border border-aip/35 text-ink">
+              <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-[3px] bg-aip/12 border border-aip/35 text-ink">
                 <span>Pre-filled from Control Tower — review or press Send.</span>
                 <button
                   type="button"
@@ -211,12 +349,12 @@ export function CopilotView({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Ask SQL analytics, SLA terms, SHAP risk, or What-If rerouting..."
-                disabled={chatMutation.isPending}
+                disabled={isBusy}
                 className="flex-1 text-xs px-3 h-9 rounded-[3px] bg-well border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand"
               />
               <button
                 type="submit"
-                disabled={chatMutation.isPending || input.trim().length < 2}
+                disabled={isBusy || input.trim().length < 2}
                 className="ui-btn inline-flex items-center gap-1.5 px-3.5 h-9 rounded-[3px] bg-brand text-brand-ink text-xs font-medium hover:opacity-95 disabled:opacity-40 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -228,9 +366,15 @@ export function CopilotView({
       </div>
 
       {/* Logic & Provenance Inspector */}
-      <aside className="xl:col-span-4 bg-sidebar flex flex-col">
-        <div className="px-4 pt-3 border-b border-line">
-          <div className="flex items-center justify-between mb-2">
+      <aside
+        className={
+          compact
+            ? 'h-56 shrink-0 border-t border-line bg-sidebar flex flex-col'
+            : 'xl:col-span-4 bg-sidebar flex flex-col'
+        }
+      >
+        <div className="px-4 pt-2.5 border-b border-line shrink-0">
+          <div className="flex items-center justify-between mb-1.5">
             <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
               Logic Provenance & Audit
             </h3>
@@ -269,18 +413,18 @@ export function CopilotView({
           </div>
         </div>
 
-        <div className="flex-1 p-4 space-y-3 overflow-y-auto text-xs">
-          {!activeTurn?.response ? (
+        <div className="flex-1 p-3.5 space-y-2.5 overflow-y-auto text-xs">
+          {!hasAuditData ? (
             <p className="text-muted leading-relaxed">
-              Tool calls, read-only SQL queries, and cited policy documents appear here after you execute a prompt.
+              Tool calls, read-only SQL queries, and cited policy documents appear here as they execute.
             </p>
           ) : drawerTab === 'trace' ? (
-            activeTurn.response.tool_trace.length === 0 ? (
+            activeTrace.length === 0 ? (
               <p className="text-muted">No tools were invoked for this turn.</p>
             ) : (
               <div className="divide-y divide-line border border-line rounded-[3px] bg-well">
-                {activeTurn.response.tool_trace.map((item, idx) => (
-                  <div key={`${item.tool_name}-${idx}`} className="p-3 space-y-1">
+                {activeTrace.map((item, idx) => (
+                  <div key={`${item.tool_name}-${idx}`} className="p-2.5 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[11px] font-medium text-brand-text">
                         {idx + 1}. {item.tool_name}
@@ -303,25 +447,25 @@ export function CopilotView({
               </div>
             )
           ) : drawerTab === 'sql' ? (
-            activeTurn.response.sql_executed ? (
-              <div className="space-y-2.5">
+            activeSql ? (
+              <div className="space-y-2">
                 <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-ok/12 border border-ok/35 text-ok text-[11px] font-mono">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span>READ-ONLY SELECT VERIFIED</span>
                 </div>
                 <pre className="p-3 rounded-[3px] bg-well border border-line font-mono text-[11px] text-ink overflow-x-auto leading-relaxed">
-                  {activeTurn.response.sql_executed}
+                  {activeSql}
                 </pre>
               </div>
             ) : (
               <p className="text-muted">No SQL query executed during this turn.</p>
             )
-          ) : activeTurn.response.citations.length > 0 ? (
+          ) : activeCitations.length > 0 ? (
             <div className="divide-y divide-line border border-line rounded-[3px] bg-well">
-              {activeTurn.response.citations.map((doc) => (
+              {activeCitations.map((doc) => (
                 <div
                   key={doc}
-                  className="px-3 py-2.5 flex items-center justify-between gap-2"
+                  className="px-3 py-2 flex items-center justify-between gap-2"
                 >
                   <span className="font-mono text-[11px] text-ink truncate">{doc}</span>
                   <span className="font-mono text-[10px] uppercase text-muted shrink-0">
