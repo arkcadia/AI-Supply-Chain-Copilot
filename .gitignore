@@ -37,6 +37,8 @@ evals/latest_report.md
 # Frontend (Control Tower Web UI)
 frontend/node_modules/
 frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
 
 # Local knowledge graph & design tool caches
 graphify-out/

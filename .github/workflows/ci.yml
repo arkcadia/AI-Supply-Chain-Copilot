@@ -41,7 +41,7 @@ jobs:
           uv run python -c "import json, pathlib; meta = json.loads(pathlib.Path('/tmp/ci_models/model_metadata.json').read_text()); auc = meta['metrics']['roc_auc']; print(f'CI ML Smoke Test ROC-AUC={auc:.4f}'); assert auc > 0.78, f'ROC-AUC {auc} below 0.78'"
 
       - name: Run Non-Regression Benchmark (Mock Mode)
-        run: uv run python -m evals.run_benchmark --mode mock --report-path /tmp/ci_eval_report.md
+        run: uv run python -m evals.run_benchmark --mode mock --report-path /tmp/ci_eval_report.md --json-out /tmp/ci_eval_summary.json
 
       - name: Validate Docker Compose Manifest
         run: docker compose config --quiet
@@ -72,3 +72,30 @@ jobs:
 
       - name: Typecheck and build Control Tower UI
         run: npm run build
+
+  frontend-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright E2E
+        run: npx playwright install --with-deps chromium
+
+      - name: Build and run Playwright E2E tests
+        run: npm run build && npm run test:e2e

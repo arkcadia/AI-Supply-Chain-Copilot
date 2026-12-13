@@ -15,11 +15,13 @@ import argparse
 import asyncio
 import json
 import tempfile
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 import numpy as np
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
@@ -194,8 +196,33 @@ def evaluate_case(case: dict[str, Any], response: ChatResponse) -> CaseEvalResul
     )
 
 
+def _compute_category_breakdown(results: list[CaseEvalResult]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[CaseEvalResult]] = defaultdict(list)
+    for item in results:
+        grouped[item.category].append(item)
+
+    breakdown: list[dict[str, Any]] = []
+    for category in sorted(grouped):
+        bucket = grouped[category]
+        count = len(bucket)
+        tool_acc = sum(1 for r in bucket if r.tool_match) / count
+        grounded = sum(1 for r in bucket if r.grounded) / count
+        p50 = float(np.percentile([r.latency_ms for r in bucket], 50))
+        breakdown.append(
+            {
+                "category": category,
+                "cases": count,
+                "tool_accuracy": round(tool_acc, 4),
+                "groundedness_rate": round(grounded, 4),
+                "p50_latency_ms": round(p50, 2),
+            }
+        )
+    return breakdown
+
+
 def render_markdown_report(summary: BenchmarkSummary) -> str:
-    """Format benchmark results into a clean portfolio-grade Markdown report."""
+    """Format benchmark results into a clean engineering Markdown report."""
+    breakdown = _compute_category_breakdown(summary.case_results)
     lines: list[str] = [
         "# AI Supply Chain Copilot — Evaluation Benchmark Report",
         "",
@@ -214,11 +241,25 @@ def render_markdown_report(summary: BenchmarkSummary) -> str:
         f"| Latency (p50) | **{summary.p50_latency_ms:.1f} ms** | - |",
         f"| Latency (p95) | **{summary.p95_latency_ms:.1f} ms** | - |",
         "",
-        "## Per-Case Evaluation Results",
+        "## Category Breakdown",
         "",
-        "| ID | Category | Tool Match | SQL Valid | Grounded | Latency (ms) | Notes |",
-        "| :--- | :--- | :---: | :---: | :---: | ---: | :--- |",
+        "| Category | Cases | Tool Accuracy | Groundedness | Latency p50 (ms) |",
+        "| :--- | ---: | ---: | ---: | ---: |",
     ]
+    for row in breakdown:
+        lines.append(
+            f"| {row['category']} | {row['cases']} | {row['tool_accuracy']:.1%} | "
+            f"{row['groundedness_rate']:.1%} | {row['p50_latency_ms']:.1f} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Per-Case Evaluation Results",
+            "",
+            "| ID | Category | Tool Match | SQL Valid | Grounded | Latency (ms) | Notes |",
+            "| :--- | :--- | :---: | :---: | :---: | ---: | :--- |",
+        ]
+    )
     for r in summary.case_results:
         sql_str = "-" if r.sql_valid is None else ("PASS" if r.sql_valid else "FAIL")
         lines.append(
@@ -229,11 +270,28 @@ def render_markdown_report(summary: BenchmarkSummary) -> str:
     return "\n".join(lines)
 
 
+def _check_live_llm_preflight() -> None:
+    """Fail fast with an actionable message if Ollama is unreachable in live benchmark mode."""
+    cfg = get_settings()
+    if cfg.llm_provider != "ollama":
+        return
+    url = f"{cfg.ollama_base_url.rstrip('/')}/api/tags"
+    try:
+        res = httpx.get(url, timeout=3.0)
+        res.raise_for_status()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Live benchmark preflight failed: Ollama unreachable at {url} ({exc}). "
+            "Start Ollama and pull the configured model before running --mode live."
+        ) from exc
+
+
 async def run_benchmark(
     *,
     mode: Literal["mock", "live"] = "mock",
     dataset_path: Path = DEFAULT_DATASET_PATH,
     report_path: Path = DEFAULT_REPORT_PATH,
+    json_out: Path | None = None,
 ) -> BenchmarkSummary:
     """Execute the golden evaluation dataset in mock or live Ollama mode."""
     cases: list[dict[str, Any]] = json.loads(dataset_path.read_text(encoding="utf-8"))
@@ -278,6 +336,7 @@ async def run_benchmark(
                 rw_engine.dispose()
                 ro_engine.dispose()
     else:
+        _check_live_llm_preflight()
         agent = SupplyChainCopilotAgent(settings=get_settings())
         for case in cases:
             response = await agent.ainvoke(case["prompt"])
@@ -309,6 +368,24 @@ async def run_benchmark(
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(render_markdown_report(summary), encoding="utf-8")
+
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "mode": summary.mode,
+            "total_cases": summary.total_cases,
+            "tool_selection_accuracy": summary.tool_selection_accuracy,
+            "sql_validity_rate": summary.sql_validity_rate,
+            "groundedness_rate": summary.groundedness_rate,
+            "hallucination_rate": summary.hallucination_rate,
+            "p50_latency_ms": summary.p50_latency_ms,
+            "p95_latency_ms": summary.p95_latency_ms,
+            "category_breakdown": _compute_category_breakdown(summary.case_results),
+            "case_results": [asdict(r) for r in summary.case_results],
+        }
+        json_out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
     return summary
 
 
@@ -318,6 +395,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["mock", "live"], default="mock")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET_PATH)
     parser.add_argument("--report-path", type=Path, default=DEFAULT_REPORT_PATH)
+    parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
 
     configure_logging("INFO")
@@ -326,6 +404,7 @@ def main() -> None:
             mode=args.mode,
             dataset_path=args.dataset,
             report_path=args.report_path,
+            json_out=args.json_out,
         )
     )
     logger.info(
