@@ -27,7 +27,8 @@ def test_golden_dataset_coverage_and_schema() -> None:
 
 async def test_mock_benchmark_meets_non_regression_thresholds(tmp_path: Path) -> None:
     report_file = tmp_path / "latest_report.md"
-    summary = await run_benchmark(mode="mock", report_path=report_file)
+    json_file = tmp_path / "summary.json"
+    summary = await run_benchmark(mode="mock", report_path=report_file, json_out=json_file)
 
     assert summary.total_cases == 18
     assert summary.tool_selection_accuracy >= 0.95
@@ -41,7 +42,12 @@ async def test_mock_benchmark_meets_non_regression_thresholds(tmp_path: Path) ->
     assert "SQL Execution Validity" in report_md
     assert "Groundedness Rate" in report_md
     assert "Hallucination Rate" in report_md
+    assert "## Category Breakdown" in report_md
     assert "EVAL-18" in report_md
+
+    exported = json.loads(json_file.read_text(encoding="utf-8"))
+    assert exported["total_cases"] == 18
+    assert len(exported["category_breakdown"]) == 6
 
 
 def test_github_actions_ci_workflow_is_valid() -> None:
@@ -64,3 +70,9 @@ def test_github_actions_ci_workflow_is_valid() -> None:
     assert "npm ci" in fe_commands
     assert "npm test" in fe_commands
     assert "npm run build" in fe_commands
+
+    assert "frontend-e2e" in workflow["jobs"]
+    e2e_steps = workflow["jobs"]["frontend-e2e"]["steps"]
+    e2e_commands = "\n".join(str(step.get("run", "")) for step in e2e_steps)
+    assert "playwright install" in e2e_commands
+    assert "npm run test:e2e" in e2e_commands
