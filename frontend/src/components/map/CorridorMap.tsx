@@ -17,6 +17,8 @@ interface CorridorMapProps {
   warehouses: WarehouseSummary[];
   selectedShipmentId: string | null;
   onSelectShipment: (shipmentId: string) => void;
+  selectedWarehouseId?: string | null;
+  onSelectWarehouse?: (warehouseId: string | null) => void;
 }
 
 interface CorridorArc {
@@ -102,6 +104,8 @@ export function CorridorMap({
   warehouses,
   selectedShipmentId,
   onSelectShipment,
+  selectedWarehouseId = null,
+  onSelectWarehouse,
 }: CorridorMapProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -200,7 +204,7 @@ export function CorridorMap({
 
   function handlePointerDown(e: PointerEvent<SVGSVGElement>) {
     if (transform.scale <= 1) return;
-    if ((e.target as Element)?.closest('[data-corridor-hit="true"]')) return;
+    if ((e.target as Element)?.closest('[data-corridor-hit="true"], [data-hub-hit="true"]')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     dragStart.current = { x: e.clientX, y: e.clientY, tx: transform.x, ty: transform.y };
@@ -374,13 +378,15 @@ export function CorridorMap({
               })}
             </g>
 
-            {/* Ontology Hub Nodes */}
+            {/* Interactive Ontology Hub Nodes */}
             <g>
               {Object.values(WAREHOUSE_COORDS).map((hub) => {
                 const pos = STATIC_GEO.projection(hub.coords);
                 if (!pos) return null;
                 const wh = warehouseMap.get(hub.id);
                 const util = wh?.capacity_utilization_pct ?? 75;
+                const isSelectedHub = selectedWarehouseId === hub.id;
+                const isDimmed = Boolean(selectedWarehouseId && !isSelectedHub);
                 const fill =
                   util >= 90
                     ? 'var(--status-risk)'
@@ -390,26 +396,59 @@ export function CorridorMap({
 
                 const lx = hub.labelDx * invScale;
                 const ly = hub.labelDy * invScale;
-                const r = (util >= 90 ? 4.4 : 3.6) * invScale;
+                const r = (isSelectedHub ? 5.2 : util >= 90 ? 4.4 : 3.6) * invScale;
+
+                const handleHubClick = () => {
+                  if (!onSelectWarehouse) return;
+                  onSelectWarehouse(isSelectedHub ? null : hub.id);
+                };
 
                 return (
                   <g
                     key={hub.id}
+                    data-hub-hit="true"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Filter by ${hub.label} (${hub.id})`}
+                    aria-pressed={isSelectedHub}
                     transform={`translate(${pos[0]}, ${pos[1]})`}
-                    className="pointer-events-none"
+                    opacity={isDimmed ? 0.42 : 1}
+                    onClick={handleHubClick}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleHubClick();
+                      }
+                    }}
+                    className={onSelectWarehouse ? 'cursor-pointer focus:outline-none' : 'pointer-events-none'}
                   >
+                    <title>
+                      {hub.label} ({hub.id}){wh ? ` · ${util.toFixed(1)}% capacity` : ''} — click to filter inbound lanes
+                    </title>
+                    <circle
+                      r={12 * invScale}
+                      fill="transparent"
+                    />
+                    {isSelectedHub && (
+                      <circle
+                        r={9 * invScale}
+                        fill="none"
+                        stroke="var(--accent-route)"
+                        strokeWidth={1.5 * invScale}
+                      />
+                    )}
                     <line
                       x1={0}
                       y1={0}
                       x2={lx * 0.72}
                       y2={ly * 0.72}
-                      stroke="var(--border-line)"
+                      stroke={isSelectedHub ? 'var(--accent-route)' : 'var(--border-line)'}
                       strokeWidth={0.85 * invScale}
                     />
                     <circle
                       r={r}
                       fill={fill}
-                      stroke="var(--map-ocean)"
+                      stroke={isSelectedHub ? 'var(--accent-route)' : 'var(--map-ocean)'}
                       strokeWidth={1.5 * invScale}
                     />
                     <text
@@ -417,9 +456,9 @@ export function CorridorMap({
                       y={ly}
                       textAnchor={hub.textAnchor}
                       fontSize={9.5 * invScale}
-                      fontWeight={600}
+                      fontWeight={isSelectedHub ? 700 : 600}
                       fontFamily="JetBrains Mono, ui-monospace, monospace"
-                      fill="var(--text-ink)"
+                      fill={isSelectedHub ? 'var(--accent-brand-text)' : 'var(--text-ink)'}
                       stroke="var(--map-ocean)"
                       strokeWidth={3.6 * invScale}
                       paintOrder="stroke"

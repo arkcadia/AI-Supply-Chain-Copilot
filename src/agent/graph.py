@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import AsyncIterator
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -260,3 +261,99 @@ class SupplyChainCopilotAgent:
             citations=citations,
             latency_ms=latency_ms,
         )
+
+    async def astream_events(self, message: str) -> AsyncIterator[dict[str, Any]]:
+        """Stream structured status, tool_result, token, and done events for SSE clients."""
+        t0 = time.perf_counter()
+        yield {
+            "event": "status",
+            "data": {"stage": "planning", "message": "Routing query to ontology tools..."},
+        }
+
+        compiled = await self._ensure_compiled()
+        tools_invoked: list[str] = []
+        tool_trace: list[ToolTraceItem] = []
+        sql_executed: str | None = None
+        citations: list[str] = []
+        final_answer = ""
+
+        async for update in compiled.astream(
+            {"messages": [HumanMessage(content=message)], "step_count": 0},
+            stream_mode="updates",
+        ):
+            if "agent" in update:
+                for msg in update["agent"].get("messages", []):
+                    if isinstance(msg, AIMessage):
+                        pending_calls = getattr(msg, "tool_calls", None) or []
+                        if pending_calls:
+                            names = [str(c.get("name", "")) for c in pending_calls]
+                            yield {
+                                "event": "status",
+                                "data": {
+                                    "stage": "calling_tools",
+                                    "tools": names,
+                                    "message": f"Executing {', '.join(names)}...",
+                                },
+                            }
+                        elif msg.content:
+                            final_answer = _normalize_tool_content(msg.content).strip()
+
+            if "tools" in update:
+                for msg in update["tools"].get("messages", []):
+                    if isinstance(msg, ToolMessage):
+                        tool_name = str(msg.name or "unknown_tool")
+                        tools_invoked.append(tool_name)
+                        raw_str = _normalize_tool_content(msg.content)
+                        parsed = _try_parse_json(raw_str)
+                        status_val = msg.additional_kwargs.get("tool_status", "ok")
+                        if parsed and "error" in parsed:
+                            status_val = "error"
+                        args = msg.additional_kwargs.get("tool_args", {})
+
+                        if (
+                            parsed
+                            and tool_name == "query_supply_chain_sql"
+                            and "executed_sql" in parsed
+                        ):
+                            sql_executed = str(parsed["executed_sql"])
+
+                        if parsed and tool_name == "search_supply_chain_docs":
+                            for cite in parsed.get("citations", []):
+                                cite_str = str(cite)
+                                if cite_str not in citations:
+                                    citations.append(cite_str)
+
+                        item = ToolTraceItem(
+                            tool_name=tool_name,
+                            arguments=args if isinstance(args, dict) else {},
+                            status="error" if status_val == "error" else "ok",
+                            summary=_summarize_tool_payload(tool_name, parsed, raw_str),
+                        )
+                        tool_trace.append(item)
+                        yield {
+                            "event": "tool_result",
+                            "data": {
+                                "tool": item.model_dump(),
+                                "sql_executed": sql_executed,
+                                "citations": list(citations),
+                            },
+                        }
+
+        if not final_answer:
+            final_answer = "Unable to generate an answer for this request."
+
+        # Stream answer in clean word-aligned chunks so clients render progressive output
+        chunk_size = 32
+        for idx in range(0, len(final_answer), chunk_size):
+            yield {"event": "token", "data": {"text": final_answer[idx : idx + chunk_size]}}
+
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        response = ChatResponse(
+            answer=final_answer,
+            tools_invoked=tools_invoked,
+            tool_trace=tool_trace,
+            sql_executed=sql_executed,
+            citations=citations,
+            latency_ms=latency_ms,
+        )
+        yield {"event": "done", "data": response.model_dump()}

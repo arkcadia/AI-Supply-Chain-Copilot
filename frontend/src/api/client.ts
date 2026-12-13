@@ -13,8 +13,21 @@ import type {
   ShipmentSummary,
   SimulateScenarioInput,
   SimulationResult,
+  ToolTraceItem,
   WarehouseSummary,
 } from './types';
+
+export interface ChatStreamHandlers {
+  onStatus?: (data: { stage: string; message?: string; tools?: string[] }) => void;
+  onToolResult?: (data: {
+    tool: ToolTraceItem;
+    sql_executed: string | null;
+    citations: string[];
+  }) => void;
+  onToken?: (text: string) => void;
+  onDone?: (response: ChatResponse) => void;
+  onError?: (detail: string) => void;
+}
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
@@ -105,6 +118,91 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  async chatStream(
+    payload: ChatRequest,
+    handlers: ChatStreamHandlers,
+    signal?: AbortSignal
+  ): Promise<ChatResponse | null> {
+    const res = await fetch(`${API_BASE}/api/v1/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    });
+
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = (await res.json()) as { detail?: unknown };
+        const parsed = formatErrorDetail(body?.detail);
+        if (parsed) detail = parsed;
+      } catch {
+        // Fallback to status text
+      }
+      throw new APIError(`${res.status} ${detail}`, res.status);
+    }
+
+    if (!res.body) {
+      const fallback = await this.chat(payload);
+      handlers.onDone?.(fallback);
+      return fallback;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResponse: ChatResponse | null = null;
+
+    const processBlock = (block: string) => {
+      let eventName = '';
+      const dataLines: string[] = [];
+      for (const rawLine of block.split(/\r?\n/)) {
+        if (rawLine.startsWith('event:')) {
+          eventName = rawLine.slice(6).trim();
+        } else if (rawLine.startsWith('data:')) {
+          dataLines.push(rawLine.slice(5).trim());
+        }
+      }
+      if (!eventName || dataLines.length === 0) return;
+      const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+      if (eventName === 'status') {
+        handlers.onStatus?.(
+          parsed as { stage: string; message?: string; tools?: string[] }
+        );
+      } else if (eventName === 'tool_result') {
+        handlers.onToolResult?.(
+          parsed as {
+            tool: ToolTraceItem;
+            sql_executed: string | null;
+            citations: string[];
+          }
+        );
+      } else if (eventName === 'token') {
+        handlers.onToken?.(String(parsed.text ?? ''));
+      } else if (eventName === 'done') {
+        finalResponse = parsed as unknown as ChatResponse;
+        handlers.onDone?.(finalResponse);
+      } else if (eventName === 'error') {
+        handlers.onError?.(String(parsed.detail ?? 'Streaming error'));
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? '';
+      for (const part of parts) {
+        if (part.trim()) processBlock(part);
+      }
+    }
+    if (buffer.trim()) {
+      processBlock(buffer);
+    }
+
+    return finalResponse;
   },
   listProposals(status?: ProposalStatus, limit = 50): Promise<RerouteProposal[]> {
     const params = new URLSearchParams({ limit: String(limit) });

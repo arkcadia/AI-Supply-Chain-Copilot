@@ -95,4 +95,58 @@ describe('CopilotView & MCP Audit Drawer', () => {
     await user.type(input, 'a{Enter}');
     expect(chatSpy).not.toHaveBeenCalled();
   });
+
+  it('streams live tool_result, token, and done SSE events when enableStreaming is true', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'chatStream').mockImplementationOnce(async (_payload, handlers) => {
+      handlers.onStatus?.({ stage: 'calling_tools', message: 'Executing query_supply_chain_sql...' });
+      handlers.onToolResult?.({
+        tool: {
+          tool_name: 'query_supply_chain_sql',
+          arguments: { sql: 'SELECT shipment_id FROM shipments LIMIT 2' },
+          status: 'ok',
+          summary: 'Returned 2 row(s).',
+        },
+        sql_executed: 'SELECT shipment_id FROM shipments LIMIT 2;',
+        citations: ['playbook_port_congestion.md'],
+      });
+      handlers.onToken?.('Streamed answer ');
+      handlers.onToken?.('for delayed shipments.');
+      const finalResp = {
+        answer: 'Streamed answer for delayed shipments.',
+        tools_invoked: ['query_supply_chain_sql'],
+        tool_trace: [
+          {
+            tool_name: 'query_supply_chain_sql',
+            arguments: { sql: 'SELECT shipment_id FROM shipments LIMIT 2' },
+            status: 'ok' as const,
+            summary: 'Returned 2 row(s).',
+          },
+        ],
+        sql_executed: 'SELECT shipment_id FROM shipments LIMIT 2;',
+        citations: ['playbook_port_congestion.md'],
+        latency_ms: 195,
+      };
+      handlers.onDone?.(finalResp);
+      return finalResp;
+    });
+
+    renderWithQuery(<CopilotView enableStreaming compact />);
+
+    await user.click(
+      screen.getByRole('button', { name: /Which top 3 suppliers/i })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Streamed answer for delayed shipments\./i)
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/1\. query_supply_chain_sql/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Read-Only SQL/i }));
+    expect(
+      screen.getByText(/SELECT shipment_id FROM shipments LIMIT 2;/i)
+    ).toBeInTheDocument();
+  });
 });
