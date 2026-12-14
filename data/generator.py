@@ -382,9 +382,7 @@ def generate_shipments(
     is_air = (mode_series == "Air").astype(float)
     congestion_base = rng.beta(2.2, 3.6, size=n_rows)
     congestion_shift = (
-        0.18 * is_sea
-        + 0.12 * np.clip((wh_util - 75.0) / 20.0, 0.0, 1.0)
-        - 0.10 * is_air
+        0.18 * is_sea + 0.12 * np.clip((wh_util - 75.0) / 20.0, 0.0, 1.0) - 0.10 * is_air
     )
     port_congestion = np.clip(congestion_base + congestion_shift, 0.02, 0.99)
     port_congestion = np.round(port_congestion, 3)

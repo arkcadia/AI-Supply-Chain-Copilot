@@ -229,7 +229,7 @@ export function CorridorMap({
 
   return (
     <section className="bg-panel flex flex-col shrink-0">
-      {/* Foundry Gaia Section Bar */}
+      {/* Corridor Section Bar */}
       <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
@@ -256,7 +256,7 @@ export function CorridorMap({
         </div>
       </div>
 
-      {/* Gaia Map Viewport */}
+      {/* Geospatial Map Viewport */}
       <div
         ref={viewportRef}
         style={{ backgroundColor: 'var(--map-ocean)' }}

@@ -133,9 +133,7 @@ class DisruptionManager:
         }
 
     def shipment_matches(self, row: dict[str, Any], preset: DisruptionPreset) -> bool:
-        has_scope = bool(
-            preset.target_countries or preset.target_warehouses or preset.target_modes
-        )
+        has_scope = bool(preset.target_countries or preset.target_warehouses or preset.target_modes)
         if not has_scope:
             return True
         country = str(row.get("supplier_country", ""))

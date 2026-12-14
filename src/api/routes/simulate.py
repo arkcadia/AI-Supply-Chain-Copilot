@@ -98,9 +98,7 @@ def list_shipments(
                 item["is_delayed"] = bool(item["is_delayed"])
             result.append(disruptions.apply_to_shipment(item))
         if disruptions.active_preset is not None:
-            result.sort(
-                key=lambda s: (-float(s["port_congestion_index"]), str(s["shipment_id"]))
-            )
+            result.sort(key=lambda s: (-float(s["port_congestion_index"]), str(s["shipment_id"])))
         return result
     except Exception as exc:  # pragma: no cover - defensive guard
         logger.exception("Failed to list shipments")
@@ -164,9 +162,7 @@ def list_warehouses(
             )
             for r in rows
         ]
-        items.sort(
-            key=lambda w: (-float(w["capacity_utilization_pct"]), str(w["warehouse_id"]))
-        )
+        items.sort(key=lambda w: (-float(w["capacity_utilization_pct"]), str(w["warehouse_id"])))
         return items
     except Exception as exc:  # pragma: no cover - defensive guard
         logger.exception("Failed to list warehouses")

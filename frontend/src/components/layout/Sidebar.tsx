@@ -84,7 +84,7 @@ export function Sidebar({
       className="w-12 shrink-0 bg-sidebar border-r border-line flex flex-col items-center justify-between py-2 select-none"
     >
       <div className="flex flex-col items-center gap-2 w-full">
-        {/* Foundry-style Geometric Ontology Mark */}
+        {/* Geometric Ontology Mark */}
         <button
           type="button"
           onClick={() => onSelectTab('overview')}

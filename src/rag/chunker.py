@@ -85,9 +85,7 @@ def chunk_markdown_document(
             source_file=source_file,
             title=title,
             chunk_index=idx,
-            content=(
-                chunk_text if chunk_text.startswith("# ") else f"# {title}\n\n{chunk_text}"
-            ),
+            content=(chunk_text if chunk_text.startswith("# ") else f"# {title}\n\n{chunk_text}"),
         )
         for idx, chunk_text in enumerate(raw_chunks)
     ]

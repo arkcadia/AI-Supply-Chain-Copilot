@@ -74,9 +74,7 @@ class DeterministicHashEmbedder:
 
         # Token unigrams + bigrams for strong phrase/entity matching
         features: list[tuple[str, float]] = [(tok, 2.0) for tok in tokens]
-        features.extend(
-            (f"{tokens[i]}_{tokens[i + 1]}", 1.5) for i in range(len(tokens) - 1)
-        )
+        features.extend((f"{tokens[i]}_{tokens[i + 1]}", 1.5) for i in range(len(tokens) - 1))
         for feat, weight in features:
             digest = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
             idx = int.from_bytes(digest[:4], "little") % self.dim

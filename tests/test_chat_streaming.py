@@ -80,8 +80,7 @@ def test_chat_stream_emits_tool_trace_tokens_and_done(tmp_path) -> None:
                         "name": "query_supply_chain_sql",
                         "args": {
                             "sql": (
-                                "SELECT shipment_id FROM shipments "
-                                "WHERE is_delayed = TRUE LIMIT 3"
+                                "SELECT shipment_id FROM shipments WHERE is_delayed = TRUE LIMIT 3"
                             )
                         },
                     }

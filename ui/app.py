@@ -255,9 +255,7 @@ def _render_whatif_tab(
             base = sim["baseline"]
             alt = sim["alternative"]
 
-            st.info(
-                f"**Approval Tier:** `{sim['approval_level']}` — {sim['recommendation']}"
-            )
+            st.info(f"**Approval Tier:** `{sim['approval_level']}` — {sim['recommendation']}")
 
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Baseline Risk", f"{base['delay_probability']:.1%}", base["mode"])
