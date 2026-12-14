@@ -13,3 +13,9 @@ models/
 *.sqlite
 *.sqlite3
 uv.lock
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+graphify-out/
+.superdesign/

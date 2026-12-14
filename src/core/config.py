@@ -52,9 +52,11 @@ class Settings(BaseSettings):
     # Local embeddings
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = 384
+    use_hash_embedder: bool = False
 
-    # LLM settings (Ollama local-first, optional OpenAI-compatible override)
+    # LLM settings (Ollama local-first, optional OpenAI-compatible override or zero-cost demo mode)
     llm_provider: Literal["ollama", "openai"] = "ollama"
+    demo_mode: bool = False
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
     openai_api_base: str | None = None
@@ -72,6 +74,7 @@ class Settings(BaseSettings):
     api_port: int = 8000
     api_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+    serve_frontend_dir: Path | None = None
 
     @property
     def cors_origin_list(self) -> list[str]:

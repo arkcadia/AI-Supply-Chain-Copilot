@@ -97,7 +97,7 @@ class DeterministicHashEmbedder:
 def get_embedder(*, offline_fallback: bool = False) -> EmbeddingProvider:
     """Return the configured local embedder (SentenceTransformer by default)."""
     settings = get_settings()
-    if offline_fallback:
+    if offline_fallback or settings.use_hash_embedder:
         return DeterministicHashEmbedder(dim=settings.embedding_dim)
     return SentenceTransformerEmbedder(
         model_name=settings.embedding_model,

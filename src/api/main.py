@@ -1,7 +1,11 @@
-"""FastAPI application factory, health check, and versioned API routers."""
+"""FastAPI application factory, health check, versioned API routers, and optional SPA mount."""
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.api.routes.chat import router as chat_router
 from src.api.routes.disruptions import router as disruptions_router
@@ -12,6 +16,31 @@ from src.api.schemas import HealthResponse
 from src.core.config import Settings, get_settings
 from src.core.db import check_database_health
 from src.core.logging import configure_logging
+
+
+def _mount_frontend_spa(app: FastAPI, dist_dir: Path) -> None:
+    """Serve the built React Control Tower SPA from FastAPI for single-container deploys."""
+    resolved_dist = dist_dir.resolve()
+    index_file = resolved_dist / "index.html"
+    if not index_file.is_file():
+        return
+
+    assets_dir = resolved_dist / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @app.get("/", include_in_schema=False)
+    def serve_spa_root() -> FileResponse:
+        return FileResponse(index_file)
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa_fallback(full_path: str) -> FileResponse:
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Not found")
+        candidate = (resolved_dist / full_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(resolved_dist):
+            return FileResponse(candidate)
+        return FileResponse(index_file)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -47,7 +76,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health(check_db: bool = False) -> HealthResponse:
         """Liveness and optional dependency health check."""
         db_ok = check_database_health(cfg) if check_db else False
-        active_model = cfg.ollama_model if cfg.llm_provider == "ollama" else cfg.openai_model
+        if cfg.demo_mode and not (cfg.llm_provider == "openai" and cfg.openai_api_key):
+            active_model = "deterministic-demo"
+        elif cfg.llm_provider == "ollama":
+            active_model = cfg.ollama_model
+        else:
+            active_model = cfg.openai_model
         return HealthResponse(
             status="ok",
             service=cfg.app_name,
@@ -57,6 +91,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             llm_model=active_model,
             database_connected=db_ok,
         )
+
+    if cfg.serve_frontend_dir is not None:
+        _mount_frontend_spa(app, cfg.serve_frontend_dir)
 
     return app
 

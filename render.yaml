@@ -1,0 +1,34 @@
+# Render Blueprint — One-Click Free-Tier Single-Container Deployment
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: ai-supply-chain-copilot
+    runtime: docker
+    dockerfilePath: ./Dockerfile.demo
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: demo
+      - key: DEMO_MODE
+        value: "true"
+      - key: USE_HASH_EMBEDDER
+        value: "true"
+      - key: DATABASE_URL
+        value: sqlite:////app/demo.db
+      - key: READONLY_DATABASE_URL
+        value: sqlite:////app/demo.db
+      - key: MODEL_ARTIFACT_DIR
+        value: /app/models
+      - key: SERVE_FRONTEND_DIR
+        value: /app/frontend/dist
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_API_BASE
+        value: ""
+      - key: OPENAI_API_KEY
+        value: ""
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini

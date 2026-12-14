@@ -9,8 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import joblib
-import mlflow
-import mlflow.xgboost
 import pandas as pd
 from sklearn.metrics import (
     accuracy_score,
@@ -23,6 +21,12 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sqlalchemy.engine import Engine
 from xgboost import XGBClassifier
+
+try:
+    import mlflow
+    import mlflow.xgboost
+except ImportError:  # pragma: no cover - slim demo container without MLflow
+    mlflow = None  # type: ignore[assignment]
 
 from data.generator import SyntheticDataset, generate_synthetic_dataset
 from src.core.config import get_settings
@@ -128,25 +132,26 @@ def train_delay_model(
         "brier_score": round(float(brier_score_loss(y_test, y_prob)), 4),
     }
 
-    tracking_uri = _normalize_tracking_uri(mlflow_tracking_uri or settings.mlflow_tracking_uri)
-    exp_name = experiment_name or settings.mlflow_experiment_name
-
     mlflow_run_id: str | None = None
-    mlflow.set_tracking_uri(tracking_uri)
-    existing_exp = mlflow.get_experiment_by_name(exp_name)
-    if existing_exp is None and tracking_uri.startswith("sqlite:///"):
-        artifact_root = (artifact_dir / "mlartifacts").resolve().as_uri()
-        mlflow.create_experiment(exp_name, artifact_location=artifact_root)
-    mlflow.set_experiment(exp_name)
+    if mlflow is not None:
+        tracking_uri = _normalize_tracking_uri(mlflow_tracking_uri or settings.mlflow_tracking_uri)
+        exp_name = experiment_name or settings.mlflow_experiment_name
 
-    with mlflow.start_run(run_name=f"xgboost-delay-seed{seed}") as run:
-        mlflow_run_id = run.info.run_id
-        mlflow.log_params({k: str(v) for k, v in hyperparams.items()})
-        mlflow.log_param("train_rows", len(X_train))
-        mlflow.log_param("test_rows", len(X_test))
-        mlflow.log_param("n_features", len(FEATURE_COLUMNS))
-        mlflow.log_metrics(metrics)
-        mlflow.xgboost.log_model(model, name="xgboost_delay_model")
+        mlflow.set_tracking_uri(tracking_uri)
+        existing_exp = mlflow.get_experiment_by_name(exp_name)
+        if existing_exp is None and tracking_uri.startswith("sqlite:///"):
+            artifact_root = (artifact_dir / "mlartifacts").resolve().as_uri()
+            mlflow.create_experiment(exp_name, artifact_location=artifact_root)
+        mlflow.set_experiment(exp_name)
+
+        with mlflow.start_run(run_name=f"xgboost-delay-seed{seed}") as run:
+            mlflow_run_id = run.info.run_id
+            mlflow.log_params({k: str(v) for k, v in hyperparams.items()})
+            mlflow.log_param("train_rows", len(X_train))
+            mlflow.log_param("test_rows", len(X_test))
+            mlflow.log_param("n_features", len(FEATURE_COLUMNS))
+            mlflow.log_metrics(metrics)
+            mlflow.xgboost.log_model(model, name="xgboost_delay_model")
 
     model_path = artifact_dir / MODEL_FILENAME
     metadata_path = artifact_dir / METADATA_FILENAME
