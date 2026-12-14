@@ -148,6 +148,12 @@ make dev
 
 `make dev` (`scripts/dev.sh`) automatically creates a local SQLite `.env` if missing, installs Python/frontend dependencies when needed, runs the idempotent `scripts/bootstrap.py` initializer, and starts both **FastAPI (`:8000`)** and the **React Control Tower (`:5173`)** together in one terminal (`Ctrl+C` stops both).
 
+### Option C — Free cloud demo on Render (1 click, $0/mo)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/arkcadia/AI-Supply-Chain-Copilot)
+
+`render.yaml` and `Dockerfile.demo` package the built React SPA, FastAPI gateway, pre-seeded SQLite database, and pre-trained XGBoost + TreeSHAP model into a single 512 MB-safe container with zero-cost deterministic tool-backed Demo Mode enabled (`DEMO_MODE=true`). Every interactive feature — Corridor Map, TreeSHAP, Custom Stress-Test, Reroute Simulation, Approval Ledger, Disruption Replay, PSI Drift Monitor, and SSE AIP Assist with real SQL/RAG tool audit — works out of the box, with optional `OPENAI_API_KEY` override in Render's Environment tab.
+
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
 | Control Tower Web UI | `http://localhost:3000` (Docker) / `http://localhost:5173` (`make dev`) | React Operations Control Tower (Corridor Map, Object View + TreeSHAP, Stress-Test, Approval Ledger, Hub Network, Disruption Replay, AIP Assist) |

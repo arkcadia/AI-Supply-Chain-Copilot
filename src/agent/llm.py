@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from langchain_core.language_models.chat_models import BaseChatModel
+from typing import Any
 
+from src.agent.demo_llm import DeterministicDemoChatModel
 from src.core.config import Settings, get_settings
 
 SYSTEM_PROMPT = (
@@ -35,9 +36,22 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_chat_model(settings: Settings | None = None) -> BaseChatModel:
-    """Instantiate the configured chat model (Ollama local-first or OpenAI-compatible)."""
+def build_chat_model(settings: Settings | None = None) -> Any:
+    """Instantiate the configured chat model (Demo, OpenAI-compatible, or Ollama local-first)."""
     cfg = settings or get_settings()
+
+    if cfg.llm_provider == "openai" and cfg.openai_api_key:
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=cfg.openai_model,
+            base_url=cfg.openai_api_base or None,
+            api_key=cfg.openai_api_key,
+            temperature=0.0,
+        )
+
+    if cfg.demo_mode:
+        return DeterministicDemoChatModel()
 
     if cfg.llm_provider == "openai":
         from langchain_openai import ChatOpenAI
