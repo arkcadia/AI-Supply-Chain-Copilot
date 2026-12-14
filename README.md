@@ -5,16 +5,18 @@
 [![React 19 + TypeScript](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TS-2D72D2?logo=react&logoColor=white)](frontend/package.json)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Gateway-009688?logo=fastapi&logoColor=white)](src/api/main.py)
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
-[![Local-First](https://img.shields.io/badge/LLM-Ollama%20Local--First-111827)](docker-compose.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-15803D)](LICENSE)
 
-AI Supply Chain Copilot is a local-first supply chain operations control tower and decision-support system. It pairs a high-density React Operations Control Tower with tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a LangGraph agent exposed behind a FastAPI gateway. Everything runs locally on Docker Compose with Ollama and `sentence-transformers/all-MiniLM-L6-v2`, with optional environment overrides for OpenAI-compatible LLM endpoints.
+AI Supply Chain Copilot is a local-first supply chain operations control tower and decision-support system. It pairs a high-density React Operations Control Tower with tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), live PSI feature drift monitoring, persistent human-in-the-loop reroute approvals, document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a streaming LangGraph agent behind a FastAPI gateway. Everything runs locally via a single command (`docker compose up --build -d` or `make dev`), with optional environment overrides for OpenAI-compatible LLM endpoints.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed engineering decisions and trade-offs.
 
 ## System architecture
 
 ```text
 +-------------------------------------------------------------------+
 |      React Control Tower UI (:3000)  |  Streamlit Web UI (:8501)  |
-|  (Gaia Map | Object Inspector + SHAP | Reroute | AIP Assist)      |
+|  (Corridor Map | Object View + SHAP | Approvals | AIP Assist SSE) |
 +---------------------------------+---------------------------------+
                                   | HTTP/REST (thin clients only)
                                   v
@@ -64,9 +66,13 @@ The primary frontend (`frontend/`) is a React 19 + TypeScript + Tailwind CSS v4 
 | **Hub Network (`Warehouses`)** | Network-wide hub load summary strip, Recharts utilization bar chart with `85%` Alert and `90%` Overflow thresholds, and per-hub object cards with delay rates, average port congestion, and overflow divert targets. |
 | **AIP Assist & Logic Audit (`Copilot`)** | Available both as a slide-over drawer over the Control Tower and as a full workspace tab, streaming real-time SSE `status`, `tool_result`, `token`, and `done` events from `POST /api/v1/chat/stream` into a docked **Logic Provenance & Audit** inspector (`Tool Trace`, verified `Read-Only SQL`, `RAG Citations`). |
 
-| Warehouse Hub Network | AIP Assist & Logic Provenance |
+| Disruption Replay & PSI Drift Monitor | Slide-Over AIP Assist (Live SSE) |
 | :---: | :---: |
-| ![Warehouse Hub Network](docs/images/warehouses.png) | ![AIP Assist and Logic Provenance](docs/images/aip-assist.png) |
+| ![Disruption Replay and PSI Drift Monitor](docs/images/disruption-drift.png) | ![Slide-Over AIP Assist Drawer](docs/images/aip-assist.png) |
+
+| Warehouse Hub Network |
+| :---: |
+| ![Warehouse Hub Network](docs/images/warehouses.png) |
 
 ## Design and guardrails
 
@@ -87,7 +93,7 @@ A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relatio
 
 ### Agent orchestration and non-regression testing
 
-The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs `ruff`, 42 `pytest` tests (including adversarial SQL payloads and mocked multi-tool agent routing), an ML training smoke check (`ROC-AUC > 0.78`), an 18-case evaluation benchmark (`evals/run_benchmark.py`), `docker compose config`, and a Node 22 `frontend-ci` job (`vitest` 16 tests + TypeScript/Vite build).
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, streams live SSE updates (`POST /api/v1/chat/stream`), and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs three parallel jobs: `quality-and-evals` (`ruff`, 49 `pytest` tests including adversarial SQL payloads and mocked multi-tool routing, an ML training smoke check with `ROC-AUC > 0.78`, the 18-case evaluation benchmark with per-category breakdown and JSON export, and `docker compose config`), `frontend-ci` (19 Vitest unit/component tests + TypeScript/Vite build), and `frontend-e2e` (6 Playwright Chromium end-to-end tests).
 
 ## API and MCP surface
 
@@ -189,9 +195,14 @@ Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/
 
 ```text
 AI-Supply-Chain-Copilot/
-├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke test, eval benchmark, compose check, frontend-ci
+├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke, evals, compose, Vitest, Playwright E2E
+├── docs/
+│   ├── ARCHITECTURE.md           # System boundaries, SQL guardrails, PSI drift & design trade-offs
+│   └── images/                   # Retina UI screenshots embedded in README
 ├── scripts/
-│   └── init_db.sql               # PostgreSQL 16 + pgvector schema and readonly_user isolation
+│   ├── init_db.sql               # PostgreSQL 16 + pgvector schema, reroute_proposals & readonly_user
+│   ├── bootstrap.py              # Shared idempotent DB seed + RAG ingest + XGBoost bootstrapper
+│   └── dev.sh                    # One-command local dev launcher (`make dev`)
 ├── data/
 │   ├── generator.py              # Deterministic (seed=42) relational DB + RAG docs generator
 │   └── docs/                     # 10 aligned SLA contracts, SOPs, and disruption playbooks
@@ -200,21 +211,27 @@ AI-Supply-Chain-Copilot/
 │   ├── rag/                      # Contextual Markdown chunker, local embeddings, pgvector search
 │   ├── ml/                       # Leakage-free features, XGBoost + MLflow training, TreeSHAP
 │   ├── mcp_server/               # FastMCP server, 4 Pydantic tools, sqlglot AST guardrail
-│   ├── agent/                    # LangGraph StateGraph, Ollama/OpenAI client, MCP adapters
-│   └── api/                      # FastAPI gateway (/health, /predict, /chat, /simulate, /warehouses)
+│   ├── agent/                    # LangGraph StateGraph, SSE event streaming, Ollama/OpenAI adapters
+│   └── api/                      # FastAPI gateway (predict, health/drift, SSE chat, proposals, disruptions)
 ├── frontend/
 │   ├── Dockerfile                # Multi-stage Vite build -> Nginx reverse proxy (:3000)
-│   ├── nginx.conf                # Hardened SPA & /api + /health proxy config
-│   └── src/                      # React 19 + TS Control Tower (Gaia Map, Object View, Hubs, AIP Assist)
+│   ├── nginx.conf                # Hardened SPA & unbuffered SSE /api + /health proxy config
+│   ├── e2e/                      # Playwright Chromium end-to-end test suite
+│   └── src/                      # React 19 + TS Control Tower (Map, Object View, Approvals, Hubs, AIP)
 ├── ui/
 │   ├── api_client.py             # Thin REST client calling FastAPI exclusively
 │   └── app.py                    # 3-tab Streamlit web interface
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
-│   └── run_benchmark.py          # Mock CI regression check and live Ollama benchmark runner
-├── tests/                        # 42 unit, adversarial SQL, ML, MCP, agent, eval & UI tests
-├── docker-compose.yml
+│   └── run_benchmark.py          # Mock CI regression check, category breakdown, JSON & live runner
+├── tests/                        # 49 unit, adversarial SQL, ML, MCP, SSE, proposals, drift & CI tests
+├── docker-compose.yml            # Self-bootstrapping local-first stack (`docker compose up --build -d`)
 ├── Dockerfile
+├── LICENSE                       # MIT License
 ├── Makefile
 └── pyproject.toml
 ```
+
+## License
+
+Released under the [MIT License](LICENSE).

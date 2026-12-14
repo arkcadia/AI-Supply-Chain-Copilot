@@ -58,8 +58,7 @@ def test_sql_guardrail_injects_and_caps_limit() -> None:
     assert "LIMIT 500" in capped.upper()
 
     preserved = validate_and_sanitize_sql(
-        "WITH top_sup AS (SELECT supplier_id, name FROM suppliers) "
-        "SELECT name FROM top_sup LIMIT 5"
+        "WITH top_sup AS (SELECT supplier_id, name FROM suppliers) SELECT name FROM top_sup LIMIT 5"
     )
     assert "LIMIT 5" in preserved.upper()
 
@@ -157,9 +156,7 @@ def test_all_four_mcp_tools_end_to_end(seeded_env) -> None:
 
     # 4. simulate_scenario: pick a congested Sea shipment and switch to Air
     merged = dataset.shipments.merge(dataset.carriers[["carrier_id", "mode"]], on="carrier_id")
-    sea_shipments = merged[
-        (merged["mode"] == "Sea") & (merged["port_congestion_index"] >= 0.65)
-    ]
+    sea_shipments = merged[(merged["mode"] == "Sea") & (merged["port_congestion_index"] >= 0.65)]
     target_id = str(sea_shipments.iloc[0]["shipment_id"])
 
     sim_res = execute_scenario_simulation(

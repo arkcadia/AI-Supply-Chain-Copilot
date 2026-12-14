@@ -188,7 +188,7 @@ export function App() {
       />
 
       <main className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
-        {/* Foundry Workshop Top Bar */}
+        {/* Top Workspace Bar */}
         <header className="h-10 px-3.5 border-b border-line bg-sidebar flex items-center justify-between gap-3 shrink-0">
           {/* Left: Ontology Breadcrumb */}
           <div className="flex items-center gap-1.5 min-w-0">
@@ -448,7 +448,7 @@ export function App() {
               </div>
             </section>
 
-            {/* Primary Canvas (Gaia Map + Object Table) + Docked Object Inspector */}
+            {/* Primary Canvas (Corridor Map + Object Table) + Docked Object Inspector */}
             <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-0">
               <div className="xl:col-span-7 2xl:col-span-8 flex flex-col divide-y divide-line min-w-0 min-h-0 lg:overflow-y-auto">
                 <CorridorMap

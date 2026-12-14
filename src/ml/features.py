@@ -136,9 +136,7 @@ def prepare_training_frame(dataset: SyntheticDataset) -> tuple[pd.DataFrame, pd.
             how="inner",
         )
         .merge(
-            dataset.carriers[
-                ["carrier_id", "mode", "base_cost_per_kg", "on_time_rate"]
-            ].rename(
+            dataset.carriers[["carrier_id", "mode", "base_cost_per_kg", "on_time_rate"]].rename(
                 columns={
                     "mode": "carrier_mode",
                     "base_cost_per_kg": "carrier_base_cost_per_kg",
