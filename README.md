@@ -1,11 +1,14 @@
 # AI Supply Chain Copilot
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-2D72D2?logo=render&logoColor=white)](https://ai-supply-chain-copilot-kyh5.onrender.com/)
 [![CI](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![React 19 + TypeScript](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TS-2D72D2?logo=react&logoColor=white)](frontend/package.json)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Gateway-009688?logo=fastapi&logoColor=white)](src/api/main.py)
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-15803D)](LICENSE)
+
+> **Live Demo:** [ai-supply-chain-copilot-kyh5.onrender.com](https://ai-supply-chain-copilot-kyh5.onrender.com/) *(hosted on Render Free — allow ~30–40 s on the first request if the container is waking from sleep)*
 
 AI Supply Chain Copilot is a local-first supply chain operations control tower and decision-support system. It pairs a high-density React Operations Control Tower with tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), live PSI feature drift monitoring, persistent human-in-the-loop reroute approvals, document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a streaming LangGraph agent behind a FastAPI gateway. Everything runs locally via a single command (`docker compose up --build -d` or `make dev`), with optional environment overrides for OpenAI-compatible LLM endpoints.
 
