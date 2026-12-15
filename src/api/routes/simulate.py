@@ -82,7 +82,7 @@ def list_shipments(
         JOIN suppliers sup ON sh.supplier_id = sup.supplier_id
         JOIN carriers car ON sh.carrier_id = car.carrier_id
         JOIN warehouses wh ON sh.warehouse_id = wh.warehouse_id
-        ORDER BY sh.port_congestion_index DESC, sh.shipment_id ASC
+        ORDER BY sh.order_date DESC, sh.shipment_id DESC
         LIMIT :limit
         """
     )
@@ -97,8 +97,7 @@ def list_shipments(
             if "is_delayed" in item:
                 item["is_delayed"] = bool(item["is_delayed"])
             result.append(disruptions.apply_to_shipment(item))
-        if disruptions.active_preset is not None:
-            result.sort(key=lambda s: (-float(s["port_congestion_index"]), str(s["shipment_id"])))
+        result.sort(key=lambda s: (-float(s["port_congestion_index"]), str(s["shipment_id"])))
         return result
     except Exception as exc:  # pragma: no cover - defensive guard
         logger.exception("Failed to list shipments")
