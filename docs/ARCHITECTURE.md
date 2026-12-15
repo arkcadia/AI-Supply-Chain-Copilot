@@ -71,6 +71,6 @@ Instead of requiring third-party map tiles or API keys (Mapbox, Google Maps), th
 
 - **SSE Streaming (`POST /api/v1/chat/stream`):** `SupplyChainCopilotAgent.astream_events` consumes LangGraph `stream_mode="updates"` and emits typed SSE frames (`status`, `tool_result`, `token`, `done`). Nginx disables proxy buffering (`proxy_buffering off`) on `/api/` so tool traces, read-only SQL, and RAG citations stream live in Docker deployments.
 - **CI & Eval Parity (`.github/workflows/ci.yml`):**
-  - `quality-and-evals` runs `ruff`, 49 `pytest` tests, an XGBoost training smoke check (`ROC-AUC > 0.78`), the 18-case golden evaluation benchmark (`--mode mock` with per-category breakdown and JSON artifact export), and `docker compose config`.
+  - `quality-and-evals` runs `ruff`, 51 `pytest` tests, an XGBoost training smoke check (`ROC-AUC > 0.78`), the 18-case golden evaluation benchmark (`--mode mock` with per-category breakdown and JSON artifact export), and `docker compose config`.
   - `frontend-ci` runs 19 Vitest unit/component tests, TypeScript checks, and the production Vite build.
   - `frontend-e2e` runs 6 Playwright Chromium browser tests covering hub cross-filtering, Custom Stress-Test sliders, persistent Approval Ledger sign-off, SSE AIP Assist streaming, Disruption Replay + PSI drift detection, and light/dark theming.

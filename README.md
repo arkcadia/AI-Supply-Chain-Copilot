@@ -96,7 +96,7 @@ A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relatio
 
 ### Agent orchestration and non-regression testing
 
-The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, streams live SSE updates (`POST /api/v1/chat/stream`), and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs three parallel jobs: `quality-and-evals` (`ruff`, 49 `pytest` tests including adversarial SQL payloads and mocked multi-tool routing, an ML training smoke check with `ROC-AUC > 0.78`, the 18-case evaluation benchmark with per-category breakdown and JSON export, and `docker compose config`), `frontend-ci` (19 Vitest unit/component tests + TypeScript/Vite build), and `frontend-e2e` (6 Playwright Chromium end-to-end tests).
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, streams live SSE updates (`POST /api/v1/chat/stream`), and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs three parallel jobs: `quality-and-evals` (`ruff`, 51 `pytest` tests including adversarial SQL payloads and mocked multi-tool routing, an ML training smoke check with `ROC-AUC > 0.78`, the 18-case evaluation benchmark with per-category breakdown and JSON export, and `docker compose config`), `frontend-ci` (19 Vitest unit/component tests + TypeScript/Vite build), and `frontend-e2e` (6 Playwright Chromium end-to-end tests).
 
 ## API and MCP surface
 
@@ -233,9 +233,11 @@ AI-Supply-Chain-Copilot/
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
 │   └── run_benchmark.py          # Mock CI regression check, category breakdown, JSON & live runner
-├── tests/                        # 49 unit, adversarial SQL, ML, MCP, SSE, proposals, drift & CI tests
+├── tests/                        # 51 unit, adversarial SQL, ML, MCP, SSE, proposals, drift & deploy tests
 ├── docker-compose.yml            # Self-bootstrapping local-first stack (`docker compose up --build -d`)
-├── Dockerfile
+├── Dockerfile                    # Full Python service image (API, MCP, MLflow, Streamlit)
+├── Dockerfile.demo               # Slim single-container demo image (React SPA + FastAPI + XGBoost/SHAP)
+├── render.yaml                   # 1-click free-tier Render Blueprint deployment manifest
 ├── LICENSE                       # MIT License
 ├── Makefile
 └── pyproject.toml
