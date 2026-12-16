@@ -21,3 +21,42 @@ def test_settings_url_override(monkeypatch) -> None:
     cfg = Settings(_env_file=None)
     assert cfg.effective_database_url == "sqlite:///test_rw.db"
     assert cfg.effective_readonly_database_url == "sqlite:///test_ro.db"
+
+
+def test_settings_normalizes_standard_postgres_uris(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "DATABASE_URL", "postgresql://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres"
+    )
+    monkeypatch.setenv(
+        "READONLY_DATABASE_URL",
+        "postgres://user:pass@aws-0-eu-west-1.pooler.supabase.com:6543/postgres",
+    )
+    cfg = Settings(_env_file=None)
+    assert cfg.effective_database_url == (
+        "postgresql+psycopg://user:pass@aws-0-eu-west-1.pooler.supabase.com:5432/postgres"
+    )
+    assert cfg.effective_readonly_database_url == (
+        "postgresql+psycopg://user:pass@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
+    )
+
+
+def test_build_engine_supabase_pooler_connect_args() -> None:
+    from src.core.db import build_engine
+
+    txn_engine = build_engine(
+        "postgresql+psycopg://u:p@aws-0-eu-west-1.pooler.supabase.com:6543/postgres",
+        readonly=True,
+    )
+    try:
+        assert txn_engine.dialect.name == "postgresql"
+    finally:
+        txn_engine.dispose()
+
+    session_engine = build_engine(
+        "postgresql+psycopg://u:p@aws-0-eu-west-1.pooler.supabase.com:5432/postgres",
+        readonly=True,
+    )
+    try:
+        assert session_engine.dialect.name == "postgresql"
+    finally:
+        session_engine.dispose()
