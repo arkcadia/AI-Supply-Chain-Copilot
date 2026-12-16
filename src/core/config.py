@@ -8,6 +8,15 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _normalize_database_url(url: str) -> str:
+    """Normalize standard PostgreSQL URIs (e.g. Supabase/Render) to SQLAlchemy psycopg3."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 class Settings(BaseSettings):
     """Centralized, type-safe configuration for all copilot services."""
 
@@ -85,7 +94,7 @@ class Settings(BaseSettings):
     def effective_database_url(self) -> str:
         """Return the read-write SQLAlchemy URL."""
         if self.database_url:
-            return self.database_url
+            return _normalize_database_url(self.database_url)
         return (
             f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
@@ -95,7 +104,7 @@ class Settings(BaseSettings):
     def effective_readonly_database_url(self) -> str:
         """Return the dedicated read-only SQLAlchemy URL."""
         if self.readonly_database_url:
-            return self.readonly_database_url
+            return _normalize_database_url(self.readonly_database_url)
         return (
             f"postgresql+psycopg://{self.readonly_db_user}:{self.readonly_db_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"

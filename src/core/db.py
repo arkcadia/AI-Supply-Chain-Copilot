@@ -12,10 +12,15 @@ from src.core.config import Settings, get_settings
 def build_engine(url: str, *, readonly: bool = False, statement_timeout_ms: int = 5000) -> Engine:
     """Create a SQLAlchemy engine enforcing DB-level read-only isolation when readonly=True."""
     connect_args: dict[str, object] = {}
-    if readonly and url.startswith("postgresql"):
-        connect_args["options"] = (
-            f"-c default_transaction_read_only=on -c statement_timeout={statement_timeout_ms}"
-        )
+    is_pgbouncer_txn_pooler = "pooler.supabase.com" in url and ":6543/" in url
+    if url.startswith("postgresql"):
+        if is_pgbouncer_txn_pooler:
+            # PgBouncer transaction pooling rejects startup `options` and prepared statements.
+            connect_args["prepare_threshold"] = None
+        elif readonly:
+            connect_args["options"] = (
+                f"-c default_transaction_read_only=on -c statement_timeout={statement_timeout_ms}"
+            )
 
     engine = create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
