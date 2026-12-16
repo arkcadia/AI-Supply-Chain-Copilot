@@ -1,6 +1,6 @@
 # AI Supply Chain Copilot
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-2D72D2?logo=render&logoColor=white)](https://ai-supply-chain-copilot-kyh5.onrender.com/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel&logoColor=white)](https://ai-supply-chain-copilot.vercel.app)
 [![CI](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/arkcadia/AI-Supply-Chain-Copilot/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![React 19 + TypeScript](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TS-2D72D2?logo=react&logoColor=white)](frontend/package.json)
@@ -8,7 +8,7 @@
 [![LangGraph + MCP](https://img.shields.io/badge/Agent-LangGraph%20%2B%20FastMCP-7C3AED)](src/agent/graph.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-15803D)](LICENSE)
 
-> **Live Demo:** [ai-supply-chain-copilot-kyh5.onrender.com](https://ai-supply-chain-copilot-kyh5.onrender.com/) *(hosted on Render Free — allow ~30–40 s on the first request if the container is waking from sleep)*
+> **Live Demo:** [ai-supply-chain-copilot.vercel.app](https://ai-supply-chain-copilot.vercel.app) *(React Control Tower on Vercel Edge · FastAPI + XGBoost/TreeSHAP on Render Free · PostgreSQL 17 + `pgvector` on Supabase — allow ~30 s on the first API call if the free container is waking from sleep)*
 
 AI Supply Chain Copilot is a local-first supply chain operations control tower and decision-support system. It pairs a high-density React Operations Control Tower with tabular delay-risk prediction (XGBoost, TreeSHAP, MLflow), live PSI feature drift monitoring, persistent human-in-the-loop reroute approvals, document retrieval over PostgreSQL and `pgvector`, a guardrailed FastMCP tool server, and a streaming LangGraph agent behind a FastAPI gateway. Everything runs locally via a single command (`docker compose up --build -d` or `make dev`), with optional environment overrides for OpenAI-compatible LLM endpoints.
 
@@ -96,7 +96,7 @@ A deterministic data generator (`data/generator.py`, `seed=42`) builds 4 relatio
 
 ### Agent orchestration and non-regression testing
 
-The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, streams live SSE updates (`POST /api/v1/chat/stream`), and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs three parallel jobs: `quality-and-evals` (`ruff`, 51 `pytest` tests including adversarial SQL payloads and mocked multi-tool routing, an ML training smoke check with `ROC-AUC > 0.78`, the 18-case evaluation benchmark with per-category breakdown and JSON export, and `docker compose config`), `frontend-ci` (19 Vitest unit/component tests + TypeScript/Vite build), and `frontend-e2e` (6 Playwright Chromium end-to-end tests).
+The LangGraph `StateGraph` (`src/agent/graph.py`) connects to the FastMCP server through `langchain-mcp-adapters`, caps tool-loop iterations, captures structured tool errors cleanly, streams live SSE updates (`POST /api/v1/chat/stream`), and returns grounded answers with `tools_invoked`, `tool_trace`, `sql_executed`, `citations`, and `latency_ms`. GitHub Actions CI (`.github/workflows/ci.yml`) runs three parallel jobs: `quality-and-evals` (`ruff`, 53 `pytest` tests including adversarial SQL payloads and mocked multi-tool routing, an ML training smoke check with `ROC-AUC > 0.78`, the 18-case evaluation benchmark with per-category breakdown and JSON export, and `docker compose config`), `frontend-ci` (19 Vitest unit/component tests + TypeScript/Vite build), and `frontend-e2e` (6 Playwright Chromium end-to-end tests).
 
 ## API and MCP surface
 
@@ -151,11 +151,13 @@ make dev
 
 `make dev` (`scripts/dev.sh`) automatically creates a local SQLite `.env` if missing, installs Python/frontend dependencies when needed, runs the idempotent `scripts/bootstrap.py` initializer, and starts both **FastAPI (`:8000`)** and the **React Control Tower (`:5173`)** together in one terminal (`Ctrl+C` stops both).
 
-### Option C — Free cloud demo on Render (1 click, $0/mo)
+### Option C — Free cloud stack on Vercel + Supabase + Render ($0/mo)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/arkcadia/AI-Supply-Chain-Copilot)
 
-`render.yaml` and `Dockerfile.demo` package the built React SPA, FastAPI gateway, pre-seeded SQLite database, and pre-trained XGBoost + TreeSHAP model into a single 512 MB-safe container with zero-cost deterministic tool-backed Demo Mode enabled (`DEMO_MODE=true`). Every interactive feature — Corridor Map, TreeSHAP, Custom Stress-Test, Reroute Simulation, Approval Ledger, Disruption Replay, PSI Drift Monitor, and SSE AIP Assist with real SQL/RAG tool audit — works out of the box, with optional `OPENAI_API_KEY` override in Render's Environment tab.
+- **Frontend (Vercel Hobby):** Deploy `frontend/` with `VITE_API_BASE_URL` pointing at the FastAPI container (`frontend/vercel.json` handles SPA rewrites).
+- **Database (Supabase Free):** PostgreSQL 17 + `pgvector` HNSW index hosting all 6 relational/vector tables with Row Level Security enabled to lock down public PostgREST access. `.github/workflows/keep-warm.yml` pings `/health?check_db=true` every 3 days to prevent free-tier auto-pause.
+- **API & ML Inference (Render Free):** `render.yaml` and `Dockerfile.demo` package FastAPI, `psycopg[binary]`, XGBoost + TreeSHAP, and zero-cost deterministic tool-backed Demo Mode (`DEMO_MODE=true`) into a 512 MB-safe container, connecting natively to Supabase when `DATABASE_URL` / `READONLY_DATABASE_URL` are set (or falling back to a pre-seeded SQLite DB if unset). Every interactive feature works out of the box, with optional `OPENAI_API_KEY` override.
 
 | Service | Local URL | Purpose |
 | :--- | :--- | :--- |
@@ -204,7 +206,9 @@ Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/
 
 ```text
 AI-Supply-Chain-Copilot/
-├── .github/workflows/ci.yml      # Ruff, pytest, ML smoke, evals, compose, Vitest, Playwright E2E
+├── .github/workflows/
+│   ├── ci.yml                    # Ruff, pytest, ML smoke, evals, compose, Vitest, Playwright E2E
+│   └── keep-warm.yml             # Scheduled /health?check_db=true ping to keep Supabase Free warm
 ├── docs/
 │   ├── ARCHITECTURE.md           # System boundaries, SQL guardrails, PSI drift & design trade-offs
 │   └── images/                   # Retina UI screenshots embedded in README
@@ -225,6 +229,7 @@ AI-Supply-Chain-Copilot/
 ├── frontend/
 │   ├── Dockerfile                # Multi-stage Vite build -> Nginx reverse proxy (:3000)
 │   ├── nginx.conf                # Hardened SPA & unbuffered SSE /api + /health proxy config
+│   ├── vercel.json               # Vercel SPA catch-all rewrite configuration
 │   ├── e2e/                      # Playwright Chromium end-to-end test suite
 │   └── src/                      # React 19 + TS Control Tower (Map, Object View, Approvals, Hubs, AIP)
 ├── ui/
@@ -233,7 +238,7 @@ AI-Supply-Chain-Copilot/
 ├── evals/
 │   ├── golden_dataset.json       # 18 evaluation prompts (SQL, RAG, ML, What-If, Refusal)
 │   └── run_benchmark.py          # Mock CI regression check, category breakdown, JSON & live runner
-├── tests/                        # 51 unit, adversarial SQL, ML, MCP, SSE, proposals, drift & deploy tests
+├── tests/                        # 53 unit, adversarial SQL, ML, MCP, SSE, proposals, drift & deploy tests
 ├── docker-compose.yml            # Self-bootstrapping local-first stack (`docker compose up --build -d`)
 ├── Dockerfile                    # Full Python service image (API, MCP, MLflow, Streamlit)
 ├── Dockerfile.demo               # Slim single-container demo image (React SPA + FastAPI + XGBoost/SHAP)
