@@ -75,6 +75,8 @@ def _summarize_tool_payload(tool_name: str, parsed: dict[str, Any] | None, raw_s
         prob_delta = parsed.get("delay_probability_delta")
         approval = parsed.get("approval_level")
         return f"cost_delta={cost_delta}, prob_delta={prob_delta}, approval={approval}."
+    if tool_name == "optimize_reroute_portfolio":
+        return str(parsed.get("summary", raw_str))[:180]
     return raw_str[:180]
 
 

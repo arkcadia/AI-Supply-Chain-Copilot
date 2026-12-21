@@ -10,6 +10,7 @@ from sqlalchemy.engine import Engine
 
 from src.core.config import Settings, get_settings
 from src.core.logging import get_logger
+from src.mcp_server.optimizer import OptimizePortfolioInput, optimize_reroute_portfolio
 from src.mcp_server.schemas import DocSearchInput, SimulateScenarioInput, SQLQueryInput
 from src.mcp_server.tools import (
     execute_delay_prediction,
@@ -99,6 +100,29 @@ def build_local_tools(
         )
         return json.dumps(res.model_dump())
 
+    def _optimize_portfolio(
+        shipment_ids: list[str],
+        max_budget_usd: float = 25000.0,
+        sla_penalty_per_delayed_shipment_usd: float = 4500.0,
+        max_hub_utilization_pct: float = 90.0,
+        carrier_capacity_limits: dict[str, int] | None = None,
+        candidate_modes: list[Literal["Air", "Sea", "Road", "Rail"]] | None = None,
+    ) -> str:
+        payload = OptimizePortfolioInput(
+            shipment_ids=shipment_ids,
+            max_budget_usd=max_budget_usd,
+            sla_penalty_per_delayed_shipment_usd=sla_penalty_per_delayed_shipment_usd,
+            max_hub_utilization_pct=max_hub_utilization_pct,
+            carrier_capacity_limits=carrier_capacity_limits,
+            candidate_modes=candidate_modes or ["Air", "Sea", "Road", "Rail"],
+        )
+        res = optimize_reroute_portfolio(
+            payload,
+            engine=readonly_engine,
+            predictor=predictor,
+        )
+        return json.dumps(res.model_dump())
+
     return [
         StructuredTool.from_function(
             func=_query_sql,
@@ -134,6 +158,15 @@ def build_local_tools(
                 "cost delta, delay probability delta, SHAP factors, and SOP approval tier."
             ),
             args_schema=SimulateScenarioInput,
+        ),
+        StructuredTool.from_function(
+            func=_optimize_portfolio,
+            name="optimize_reroute_portfolio",
+            description=(
+                "Constrained MILP (HiGHS) portfolio optimizer: jointly reallocate multiple "
+                "critical shipments under budget, carrier capacity, and hub overflow limits."
+            ),
+            args_schema=OptimizePortfolioInput,
         ),
     ]
 
