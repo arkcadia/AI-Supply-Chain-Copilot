@@ -73,6 +73,9 @@ def ingest_documents(
             "title": chunk.title,
             "chunk_index": chunk.chunk_index,
             "content": chunk.content,
+            "effective_date": chunk.effective_date,
+            "superseded_by": chunk.superseded_by,
+            "is_active": chunk.is_active,
             "embedding": vector,
         }
         for chunk, vector in zip(chunks, vectors, strict=True)

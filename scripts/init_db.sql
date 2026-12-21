@@ -54,18 +54,24 @@ CREATE INDEX IF NOT EXISTS idx_shipments_warehouse ON shipments(warehouse_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_is_delayed ON shipments(is_delayed);
 CREATE INDEX IF NOT EXISTS idx_shipments_order_date ON shipments(order_date);
 
--- 5. RAG Document Chunks (384-dim all-MiniLM-L6-v2 embeddings)
+-- 5. RAG Document Chunks (384-dim all-MiniLM-L6-v2 embeddings + tsvector hybrid search + versioning)
 CREATE TABLE IF NOT EXISTS document_chunks (
     id SERIAL PRIMARY KEY,
     source_file TEXT NOT NULL,
     title TEXT NOT NULL,
     chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
     content TEXT NOT NULL,
+    effective_date TEXT NOT NULL DEFAULT '2025-01-01',
+    superseded_by TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    content_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', title || ' ' || content)) STORED,
     embedding vector(384) NOT NULL,
     UNIQUE (source_file, chunk_index)
 );
 
 CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_file);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_active ON document_chunks(is_active);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_tsv ON document_chunks USING gin (content_tsv);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding_hnsw
     ON document_chunks USING hnsw (embedding vector_cosine_ops)
     WITH (m = 16, ef_construction = 64);
