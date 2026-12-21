@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
     serve_frontend_dir: Path | None = None
+    write_rate_limit_requests: int = Field(default=30, ge=1, le=10000)
+    write_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
     @property
     def cors_origin_list(self) -> list[str]:

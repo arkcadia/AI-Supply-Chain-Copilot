@@ -123,3 +123,62 @@ def test_create_proposal_validation_and_404(proposal_env) -> None:
         json={"status": "rejected", "decided_by": "Ops"},
     )
     assert res_patch_404.status_code == 404
+
+
+def test_concurrent_proposal_decision_returns_409_and_rate_limit_enforced(
+    proposal_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify optimistic concurrency (only 1 winner on concurrent PATCH) and 429 rate limiting."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src.api import rate_limit
+
+    client, shipment_id = proposal_env
+    rate_limit.reset_write_rate_limiter()
+
+    res_create = client.post(
+        "/api/v1/proposals",
+        json={"shipment_id": shipment_id, "new_mode": "Air", "requested_by": "Concurrency Test"},
+    )
+    assert res_create.status_code == 201
+    proposal_id = res_create.json()["proposal_id"]
+
+    def _submit_decision(reviewer: str) -> int:
+        resp = client.patch(
+            f"/api/v1/proposals/{proposal_id}",
+            json={"status": "approved", "decided_by": reviewer},
+        )
+        return resp.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = sorted(pool.map(_submit_decision, ["Reviewer A", "Reviewer B"]))
+    assert statuses == [200, 409]
+
+    # Tight sliding-window limiter triggers 429 + Retry-After header
+    tight_limiter = rate_limit.SlidingWindowRateLimiter(max_requests=2, window_seconds=60)
+    monkeypatch.setattr(rate_limit, "get_write_rate_limiter", lambda: tight_limiter)
+
+    headers = {"X-Forwarded-For": "203.0.113.42"}
+    assert (
+        client.post(
+            "/api/v1/proposals",
+            json={"shipment_id": shipment_id, "new_mode": "Air"},
+            headers=headers,
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/proposals",
+            json={"shipment_id": shipment_id, "new_mode": "Air"},
+            headers=headers,
+        ).status_code
+        == 201
+    )
+    res_limited = client.post(
+        "/api/v1/proposals",
+        json={"shipment_id": shipment_id, "new_mode": "Air"},
+        headers=headers,
+    )
+    assert res_limited.status_code == 429
+    assert int(res_limited.headers["Retry-After"]) >= 1

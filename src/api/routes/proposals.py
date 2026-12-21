@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import desc, select
 from sqlalchemy.engine import Engine
 
+from src.api.rate_limit import enforce_write_rate_limit
 from src.api.routes.predict import get_delay_predictor_dep
 from src.api.routes.simulate import get_readonly_engine_dep
 from src.core.db import get_engine
@@ -118,7 +119,12 @@ def _row_to_record(row: dict) -> ProposalRecord:
     )
 
 
-@router.post("", response_model=ProposalRecord, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ProposalRecord,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 def create_proposal(
     payload: CreateProposalRequest,
     rw_engine: Engine = Depends(get_rw_engine_dep),
@@ -208,13 +214,17 @@ def list_proposals(
         raise HTTPException(status_code=503, detail="Database unavailable.") from exc
 
 
-@router.patch("/{proposal_id}", response_model=ProposalRecord)
+@router.patch(
+    "/{proposal_id}",
+    response_model=ProposalRecord,
+    dependencies=[Depends(enforce_write_rate_limit)],
+)
 def decide_proposal(
     proposal_id: str,
     payload: DecideProposalRequest,
     rw_engine: Engine = Depends(get_rw_engine_dep),
 ) -> ProposalRecord:
-    """Approve or reject a pending reroute proposal with operator attribution and timestamp."""
+    """Approve or reject a pending reroute proposal with atomic optimistic concurrency."""
     _ensure_proposals_table(rw_engine)
     now_iso = datetime.now(UTC).isoformat()
     note = payload.decision_note.strip() if payload.decision_note else None
@@ -241,9 +251,12 @@ def decide_proposal(
                 ),
             )
 
-        conn.execute(
+        update_result = conn.execute(
             reroute_proposals_table.update()
-            .where(reroute_proposals_table.c.proposal_id == proposal_id)
+            .where(
+                reroute_proposals_table.c.proposal_id == proposal_id,
+                reroute_proposals_table.c.status == "pending",
+            )
             .values(
                 status=payload.status,
                 decided_by=payload.decided_by.strip(),
@@ -251,6 +264,14 @@ def decide_proposal(
                 decided_at=now_iso,
             )
         )
+        if update_result.rowcount == 0:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Proposal '{proposal_id}' was modified concurrently; "
+                    "refresh the ledger and retry."
+                ),
+            )
         updated = (
             conn.execute(
                 select(reroute_proposals_table).where(

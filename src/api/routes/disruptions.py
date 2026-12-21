@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.api.disruption_state import DisruptionManager, get_disruption_manager
+from src.api.rate_limit import enforce_write_rate_limit
 
 router = APIRouter(prefix="/api/v1/disruptions", tags=["disruptions"])
 
@@ -31,7 +32,7 @@ def get_disruption_state(
     return manager.snapshot()
 
 
-@router.post("/apply")
+@router.post("/apply", dependencies=[Depends(enforce_write_rate_limit)])
 def apply_disruption(
     payload: ApplyDisruptionRequest,
     manager: DisruptionManager = Depends(get_disruption_manager_dep),
@@ -43,7 +44,7 @@ def apply_disruption(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.post("/reset")
+@router.post("/reset", dependencies=[Depends(enforce_write_rate_limit)])
 def reset_disruption(
     manager: DisruptionManager = Depends(get_disruption_manager_dep),
 ) -> dict[str, Any]:
