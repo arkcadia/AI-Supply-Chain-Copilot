@@ -32,6 +32,7 @@ from data.generator import SyntheticDataset, generate_synthetic_dataset
 from src.core.config import get_settings
 from src.core.db import get_readonly_engine
 from src.core.logging import configure_logging, get_logger
+from src.ml.evaluate import compute_ece
 from src.ml.features import FEATURE_COLUMNS, prepare_training_frame
 
 logger = get_logger(__name__)
@@ -123,6 +124,7 @@ def train_delay_model(
     y_prob = model.predict_proba(X_test)[:, 1]
     y_pred = (y_prob >= 0.5).astype(int)
 
+    ece_val, _ = compute_ece(y_test, y_prob)
     metrics: dict[str, float] = {
         "roc_auc": round(float(roc_auc_score(y_test, y_prob)), 4),
         "f1": round(float(f1_score(y_test, y_pred)), 4),
@@ -130,6 +132,7 @@ def train_delay_model(
         "recall": round(float(recall_score(y_test, y_pred, zero_division=0)), 4),
         "accuracy": round(float(accuracy_score(y_test, y_pred)), 4),
         "brier_score": round(float(brier_score_loss(y_test, y_prob)), 4),
+        "ece": ece_val,
     }
 
     mlflow_run_id: str | None = None
