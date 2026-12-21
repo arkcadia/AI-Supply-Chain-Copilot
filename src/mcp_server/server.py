@@ -9,6 +9,7 @@ from sqlalchemy.engine import Engine
 
 from src.core.config import Settings, get_settings
 from src.core.logging import configure_logging, get_logger
+from src.mcp_server.optimizer import OptimizePortfolioInput, optimize_reroute_portfolio
 from src.mcp_server.schemas import DocSearchInput, SimulateScenarioInput, SQLQueryInput
 from src.mcp_server.tools import (
     execute_delay_prediction,
@@ -91,6 +92,33 @@ def create_mcp_server(
             new_mode=new_mode,
         )
         result = execute_scenario_simulation(
+            validated,
+            engine=readonly_engine,
+            predictor=predictor,
+        )
+        return result.model_dump()
+
+    @mcp.tool(name="optimize_reroute_portfolio")
+    def optimize_reroute_portfolio_tool(
+        shipment_ids: list[str],
+        max_budget_usd: float = 25000.0,
+        sla_penalty_per_delayed_shipment_usd: float = 4500.0,
+        max_hub_utilization_pct: float = 90.0,
+        carrier_capacity_limits: dict[str, int] | None = None,
+    ) -> dict[str, Any]:
+        """Solve a constrained MILP (HiGHS) to jointly reallocate multiple critical shipments.
+
+        Optimizes total freight + expected SLA penalty under hard budget, carrier capacity,
+        and warehouse hub utilization (90% Overflow) constraints.
+        """
+        validated = OptimizePortfolioInput(
+            shipment_ids=shipment_ids,
+            max_budget_usd=max_budget_usd,
+            sla_penalty_per_delayed_shipment_usd=sla_penalty_per_delayed_shipment_usd,
+            max_hub_utilization_pct=max_hub_utilization_pct,
+            carrier_capacity_limits=carrier_capacity_limits,
+        )
+        result = optimize_reroute_portfolio(
             validated,
             engine=readonly_engine,
             predictor=predictor,
