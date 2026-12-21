@@ -96,6 +96,25 @@ def test_ui_api_client_contracts() -> None:
     ]
 
 
+def test_src_internal_layer_boundaries() -> None:
+    """Enforce internal src/ layering rules to prevent circular or inverted dependencies."""
+    layer_forbidden: dict[str, tuple[str, ...]] = {
+        "src/core": ("src.ml", "src.rag", "src.mcp_server", "src.agent", "src.api"),
+        "src/ml": ("src.rag", "src.mcp_server", "src.agent", "src.api"),
+        "src/rag": ("src.ml", "src.mcp_server", "src.agent", "src.api"),
+        "src/mcp_server": ("src.agent", "src.api"),
+        "src/agent": ("src.api",),
+    }
+
+    for folder, forbidden_prefixes in layer_forbidden.items():
+        for py_file in sorted(Path(folder).rglob("*.py")):
+            imports = _extract_imported_modules(py_file)
+            for mod in imports:
+                assert not mod.startswith(forbidden_prefixes), (
+                    f"Layering violation: {py_file} imports forbidden module '{mod}'."
+                )
+
+
 def test_readme_contains_core_sections() -> None:
     readme = Path("README.md").read_text(encoding="utf-8")
     for section in [
@@ -104,7 +123,9 @@ def test_readme_contains_core_sections() -> None:
         "## API and MCP surface",
         "## Quickstart",
         "## Benchmarks",
+        "## Known limitations",
         "## Project structure",
+        "```mermaid",
         "docker compose up --build -d",
         "readonly_user",
         "sqlglot",
