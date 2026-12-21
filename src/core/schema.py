@@ -131,6 +131,9 @@ document_chunks_table = Table(
     Column("title", String, nullable=False),
     Column("chunk_index", Integer, nullable=False),
     Column("content", Text, nullable=False),
+    Column("effective_date", String, nullable=False, default="2025-01-01"),
+    Column("superseded_by", String, nullable=True),
+    Column("is_active", Boolean, nullable=False, default=True),
     Column("embedding", EmbeddingVector(384), nullable=False),
     UniqueConstraint("source_file", "chunk_index", name="uq_doc_chunk"),
 )

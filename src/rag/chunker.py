@@ -1,4 +1,4 @@
-"""Markdown-aware document chunker for supply chain SLAs, SOPs, and playbooks."""
+"""Markdown-aware document chunker with optional YAML frontmatter versioning metadata."""
 
 from __future__ import annotations
 
@@ -14,6 +14,29 @@ class DocumentChunk:
     title: str
     chunk_index: int
     content: str
+    effective_date: str = "2025-01-01"
+    superseded_by: str | None = None
+    is_active: bool = True
+
+
+def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """Extract optional leading ``---`` YAML frontmatter key/value pairs."""
+    stripped = text.lstrip("\ufeff")
+    if not stripped.startswith("---\n"):
+        return {}, stripped
+
+    end_idx = stripped.find("\n---", 4)
+    if end_idx == -1:
+        return {}, stripped
+
+    meta_block = stripped[4:end_idx]
+    body = stripped[end_idx + 4 :].lstrip("\r\n")
+    meta: dict[str, str] = {}
+    for line in meta_block.splitlines():
+        if ":" in line:
+            key, val = line.split(":", 1)
+            meta[key.strip().lower()] = val.strip().strip('"').strip("'")
+    return meta, body
 
 
 def _extract_title(text: str, fallback: str) -> str:
@@ -32,13 +55,22 @@ def chunk_markdown_document(
     overlap_chars: int = 100,
 ) -> list[DocumentChunk]:
     """Split a Markdown document along section boundaries with bounded chunk lengths."""
-    cleaned = text.strip()
+    meta, body = _parse_frontmatter(text)
+    cleaned = body.strip()
     if not cleaned:
         return []
 
+    effective_date = meta.get("effective_date") or "2025-01-01"
+    superseded_raw = meta.get("superseded_by")
+    superseded_by = superseded_raw if superseded_raw and superseded_raw.lower() != "null" else None
+    is_active_raw = meta.get("is_active")
+    if is_active_raw is not None:
+        is_active = is_active_raw.lower() not in {"false", "0", "no"}
+    else:
+        is_active = superseded_by is None
+
     title = _extract_title(cleaned, fallback=Path(source_file).stem)
 
-    # Group lines by top/second-level headings so semantic sections stay coherent
     sections: list[str] = []
     current_lines: list[str] = []
     for line in cleaned.splitlines():
@@ -50,7 +82,6 @@ def chunk_markdown_document(
     if current_lines:
         sections.append("\n".join(current_lines).strip())
 
-    # Pack or split sections to respect max_chars with overlap
     raw_chunks: list[str] = []
     buffer = ""
     for section in sections:
@@ -86,6 +117,9 @@ def chunk_markdown_document(
             title=title,
             chunk_index=idx,
             content=(chunk_text if chunk_text.startswith("# ") else f"# {title}\n\n{chunk_text}"),
+            effective_date=effective_date,
+            superseded_by=superseded_by,
+            is_active=is_active,
         )
         for idx, chunk_text in enumerate(raw_chunks)
     ]
