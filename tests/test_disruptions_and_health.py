@@ -105,3 +105,32 @@ def test_unknown_disruption_preset_returns_404(disruption_env) -> None:
     client, _ = disruption_env
     res = client.post("/api/v1/disruptions/apply", json={"preset_id": "solar_flare"})
     assert res.status_code == 404
+
+
+def test_disruption_write_endpoints_enforce_rate_limit(
+    disruption_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.api import rate_limit
+
+    client, _ = disruption_env
+    tight_limiter = rate_limit.SlidingWindowRateLimiter(max_requests=1, window_seconds=60)
+    monkeypatch.setattr(rate_limit, "get_write_rate_limiter", lambda: tight_limiter)
+
+    headers = {"X-Forwarded-For": "198.51.100.7"}
+    first = client.post(
+        "/api/v1/disruptions/apply",
+        json={"preset_id": "peak_season_surge"},
+        headers=headers,
+    )
+    assert first.status_code == 200
+    second = client.post(
+        "/api/v1/disruptions/apply",
+        json={"preset_id": "peak_season_surge"},
+        headers=headers,
+    )
+    assert second.status_code == 429
+    assert int(second.headers["Retry-After"]) >= 1
+
+    # Reset uses its own path bucket and also enforces rate limit
+    assert client.post("/api/v1/disruptions/reset", headers=headers).status_code == 200
+    assert client.post("/api/v1/disruptions/reset", headers=headers).status_code == 429

@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 
 CREATE INDEX IF NOT EXISTS idx_document_chunks_source ON document_chunks(source_file);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding_hnsw
-    ON document_chunks USING hnsw (embedding vector_cosine_ops);
+    ON document_chunks USING hnsw (embedding vector_cosine_ops)
+    WITH (m = 16, ef_construction = 64);
 
 -- 6. Reroute Action Proposals & Human-in-the-Loop Approval Ledger
 CREATE TABLE IF NOT EXISTS reroute_proposals (
