@@ -190,4 +190,5 @@ async def test_fastmcp_server_registers_all_four_tools(seeded_env) -> None:
         "search_supply_chain_docs",
         "predict_shipment_delay",
         "simulate_scenario",
+        "optimize_reroute_portfolio",
     }
