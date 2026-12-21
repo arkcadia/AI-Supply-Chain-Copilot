@@ -86,17 +86,29 @@ flowchart TB
 
 ## Benchmarks
 
-### XGBoost delay-risk model
-Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, stratified 80/20 split, leakage-free features):
+### Delay-risk model benchmarks (Baselines, Temporal Split & Calibration)
+Evaluated on the deterministic 2,500-shipment dataset (`seed=42`, positive rate `39.76%`, leakage-free features; reproduce with `uv run python -m scripts.evaluate_ml_and_drift`):
 
-| Metric | Score |
-| :--- | ---: |
-| ROC-AUC | `0.9083` |
-| F1 Score | `0.7979` |
-| Precision | `0.8475` |
-| Recall | `0.7538` |
-| Accuracy | `0.8480` |
-| Brier Score | `0.1154` |
+| Split | Model | ROC-AUC | F1 | Precision | Recall | Accuracy | Brier | ECE (10-bin) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Stratified 80/20** | Majority Baseline | `0.5000` | `0.0000` | `0.0000` | `0.0000` | `0.6020` | `0.3980` | `0.3980` |
+| **Stratified 80/20** | Logistic Regression | `0.9128` | `0.8000` | `0.8398` | `0.7638` | `0.8480` | `0.1125` | `0.0478` |
+| **Stratified 80/20** | **XGBoost** | `0.9086` | `0.8156` | `0.8441` | `0.7889` | `0.8580` | `0.1157` | `0.0462` |
+| **Temporal 80/20** *(test ≥ 2025-07-12)* | Majority Baseline | `0.5000` | `0.0000` | `0.0000` | `0.0000` | `0.5920` | `0.4080` | `0.4080` |
+| **Temporal 80/20** *(test ≥ 2025-07-12)* | Logistic Regression | `0.9187` | `0.7970` | `0.8263` | `0.7696` | `0.8400` | `0.1130` | `0.0452` |
+| **Temporal 80/20** *(test ≥ 2025-07-12)* | **XGBoost** | `0.9069` | `0.7758` | `0.7979` | `0.7549` | `0.8220` | `0.1231` | `0.0393` |
+
+> **Why Logistic Regression closely matches XGBoost here:** `data/generator.py` generates labels via a Bernoulli draw over a predominantly log-linear structural logit with one interaction (`port_congestion * is_sea`) and no target leakage (`actual_delivery_date` is generated strictly after target sampling and excluded from `FEATURE_COLUMNS`). XGBoost matches calibration (`ECE 0.0393–0.0462`), leads stratified F1 (`0.8156`), and provides exact TreeSHAP explanations + non-linear capacity for production ERP data.
+
+### Live PSI drift & calibration under disruption presets
+Measured via `scripts/evaluate_ml_and_drift.py` (retraining trigger: `max_psi >= 0.25` OR `ECE > 0.08`):
+
+| Disruption Preset | Max PSI | Features Crossing `PSI > 0.20` | Brier (Base → Shock) | Retrain Trigger |
+| :--- | ---: | :--- | :---: | :---: |
+| `east_asia_typhoon` | `0.7327` | `port_congestion_index`, `weather_risk_index` | `0.0816 → 0.1127` | **Yes** |
+| `us_west_port_strike` *(WH-003 only)* | `0.0744` | *(none globally; localized to 1/6 hubs)* | `0.0816 → 0.1218` | No *(slice watch)* |
+| `red_sea_reroute` | `1.3599` | `port_congestion_index`, `warehouse_capacity_utilization_pct` | `0.0816 → 0.1037` | **Yes** |
+| `peak_season_surge` | `2.6115` | `warehouse_capacity_utilization_pct` (`2.61`), `port_congestion_index` (`1.07`), `weather_risk_index` (`0.33`) | `0.0816 → 0.1264` | **Yes** |
 
 ### Copilot evaluation harness
 - **CI deterministic regression (`--mode mock`, 18 golden cases):** `100.0%` tool routing, `100.0%` SQL guardrail validity, `100.0%` groundedness, `0.0%` hallucination (`p50 = 3.2 ms`, `p95 = 8.4 ms`).
