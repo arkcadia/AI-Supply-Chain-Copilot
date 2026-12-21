@@ -77,6 +77,17 @@ The primary frontend (`frontend/`) is a React 19 + TypeScript + Tailwind CSS v4 
 | :---: |
 | ![Warehouse Hub Network](docs/images/warehouses.png) |
 
+### Frontend tech stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Core & Build** | React 19, TypeScript 5.8, Vite 6 |
+| **Styling & Icons** | Tailwind CSS v4 (dark/light design tokens), Lucide React, Inter & JetBrains Mono |
+| **Data & Streaming** | TanStack Query v5, TanStack Table v8, typed Fetch API + Server-Sent Events (SSE) |
+| **Visualization & Map** | `d3-geo`, `topojson-client`, `world-atlas` (offline vector map), Recharts |
+| **Testing** | Vitest 5, React Testing Library (`jsdom`), Playwright Chromium E2E |
+| **Hosting & Proxy** | Vercel Edge SPA (`frontend/vercel.json`), Nginx unbuffered SSE proxy (`frontend/nginx.conf`) |
+
 ## Design and guardrails
 
 ### Two-layer read-only SQL
