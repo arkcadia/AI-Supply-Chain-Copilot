@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy.engine import Engine
 from data.generator import estimate_shipping_cost
 from src.core.config import get_settings
 from src.core.db import get_readonly_engine
+from src.core.tracing import trace_span
 from src.mcp_server.schemas import (
     DocSearchInput,
     DocSearchResult,
@@ -54,7 +56,7 @@ def execute_readonly_sql(
         output_dialect=output_dialect,
     )
 
-    with active_engine.connect() as conn:
+    with trace_span("sql.execute", dialect=output_dialect), active_engine.connect() as conn:
         result = conn.execute(text(sanitized_sql))
         columns = list(result.keys())
         rows = [
@@ -69,6 +71,46 @@ def execute_readonly_sql(
         row_count=len(rows),
         truncated=len(rows) >= limit,
     )
+
+
+def execute_readonly_sql_with_retry(
+    payload: SQLQueryInput,
+    *,
+    repair_fn: Callable[[str, str], str] | None = None,
+    max_retries: int = 2,
+    engine: Engine | None = None,
+    default_limit: int | None = None,
+) -> tuple[SQLQueryResult, int]:
+    """Execute read-only SQL with bounded self-correction on DB execution errors.
+
+    Every attempt (initial + up to ``max_retries``) is validated through ``sqlglot`` AST
+    guardrails and executed strictly on the read-only engine. Guardrail violations
+    (``SQLGuardrailError``) are raised immediately and never retried.
+    """
+    from src.mcp_server.sql_guardrail import SQLGuardrailError
+
+    bounded_retries = max(0, min(max_retries, 2))
+    current_sql = payload.sql
+    last_exc: Exception | None = None
+
+    for attempt in range(bounded_retries + 1):
+        try:
+            result = execute_readonly_sql(
+                SQLQueryInput(sql=current_sql),
+                engine=engine,
+                default_limit=default_limit,
+            )
+            return result, attempt
+        except SQLGuardrailError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            if repair_fn is None or attempt >= bounded_retries:
+                raise
+            current_sql = repair_fn(current_sql, str(exc))
+
+    assert last_exc is not None  # pragma: no cover
+    raise last_exc
 
 
 def execute_doc_search(
