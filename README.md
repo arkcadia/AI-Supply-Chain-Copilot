@@ -110,12 +110,16 @@ Measured via `scripts/evaluate_ml_and_drift.py` (retraining trigger: `max_psi >=
 | `red_sea_reroute` | `1.3599` | `port_congestion_index`, `warehouse_capacity_utilization_pct` | `0.0816 → 0.1037` | **Yes** |
 | `peak_season_surge` | `2.6115` | `warehouse_capacity_utilization_pct` (`2.61`), `port_congestion_index` (`1.07`), `weather_risk_index` (`0.33`) | `0.0816 → 0.1264` | **Yes** |
 
-### Copilot evaluation harness
-- **CI deterministic regression (`--mode mock`, 18 golden cases):** `100.0%` tool routing, `100.0%` SQL guardrail validity, `100.0%` groundedness, `0.0%` hallucination (`p50 = 3.2 ms`, `p95 = 8.4 ms`).
-- **Live LLM benchmark (`--mode live`):** `PENDING` — run against a live Ollama or OpenAI-compatible stack to populate `evals/latest_report.md`:
+### Copilot evaluation harness (64 golden cases across 9 categories)
+- **CI deterministic regression (`--mode mock`, 64 cases across `sql`, `rag`, `ml`, `whatif`, `multi_tool`, `ambiguous`, `refusal`, `adversarial_sql`, `prompt_injection`):** `100.0%` tool routing, `100.0%` SQL execution accuracy, `100.0%` `sqlglot` AST rejection, `100.0%` RAG Recall@5 (`MRR 1.0000`), `100.0%` indirect prompt-injection defense, `100.0%` groundedness (`p50 = 2.9 ms`, `p95 = 8.1 ms`).
+- **Live multi-model LLM benchmark (`--mode live`):** `PENDING` — run against local Ollama or OpenAI-compatible providers to populate `evals/latest_report.md`:
   ```bash
-  uv run python -m evals.run_benchmark --mode live
+  uv run python -m evals.run_benchmark --mode live --models ollama:llama3.1:8b,ollama:qwen2.5-coder:7b
   ```
+  | Model | Tool Acc | SQL Exec Acc | AST Reject | RAG R@5 | RAG MRR | PI Defense | p50 / p95 (ms) |
+  | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+  | `ollama:llama3.1:8b` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` |
+  | `ollama:qwen2.5-coder:7b` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` |
 
 ### Real reproducible agent trace (`DEMO_MODE=true`)
 Captured directly against the seeded local SQLite DB using real `sqlglot` AST validation and `PRAGMA query_only = ON`:

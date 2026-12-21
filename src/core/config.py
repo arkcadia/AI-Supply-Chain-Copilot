@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     serve_frontend_dir: Path | None = None
     write_rate_limit_requests: int = Field(default=30, ge=1, le=10000)
     write_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    enable_tracing: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

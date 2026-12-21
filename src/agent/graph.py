@@ -17,6 +17,7 @@ from src.agent.mcp_adapter import load_mcp_tools
 from src.agent.schemas import ChatResponse, ToolTraceItem
 from src.core.config import Settings, get_settings
 from src.core.logging import get_logger
+from src.core.tracing import trace_span
 
 logger = get_logger(__name__)
 
@@ -91,16 +92,17 @@ def build_copilot_graph(
     async def call_model(state: AgentState) -> dict[str, Any]:
         prompt_messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
         prompt_messages.extend(state["messages"])
-        try:
-            response = await bound_llm.ainvoke(prompt_messages)
-        except Exception as exc:
-            logger.exception("LLM invocation failed: %s", exc)
-            response = AIMessage(
-                content=(
-                    "I could not reach the configured language model service right now. "
-                    f"Details: {exc}"
+        with trace_span("langgraph.llm", step=state.get("step_count", 0)):
+            try:
+                response = await bound_llm.ainvoke(prompt_messages)
+            except Exception as exc:
+                logger.exception("LLM invocation failed: %s", exc)
+                response = AIMessage(
+                    content=(
+                        "I could not reach the configured language model service right now. "
+                        f"Details: {exc}"
+                    )
                 )
-            )
         return {"messages": [response], "step_count": state.get("step_count", 0) + 1}
 
     async def execute_tools(state: AgentState) -> dict[str, Any]:
@@ -126,29 +128,32 @@ def build_copilot_graph(
                 )
                 continue
 
-            try:
-                raw_output = await tool.ainvoke(args)
-                normalized = _normalize_tool_content(raw_output)
-                status = "error" if '"error":' in normalized else "ok"
-                tool_messages.append(
-                    ToolMessage(
-                        content=normalized,
-                        name=name,
-                        tool_call_id=call_id,
-                        additional_kwargs={"tool_status": status, "tool_args": args},
+            with trace_span(f"mcp.tool.{name}", tool_name=name) as span_attrs:
+                try:
+                    raw_output = await tool.ainvoke(args)
+                    normalized = _normalize_tool_content(raw_output)
+                    status = "error" if '"error":' in normalized else "ok"
+                    span_attrs["tool_status"] = status
+                    tool_messages.append(
+                        ToolMessage(
+                            content=normalized,
+                            name=name,
+                            tool_call_id=call_id,
+                            additional_kwargs={"tool_status": status, "tool_args": args},
+                        )
                     )
-                )
-            except Exception as exc:
-                logger.warning("Tool '%s' rejected or failed cleanly: %s", name, exc)
-                payload = json.dumps({"error": str(exc)})
-                tool_messages.append(
-                    ToolMessage(
-                        content=payload,
-                        name=name,
-                        tool_call_id=call_id,
-                        additional_kwargs={"tool_status": "error", "tool_args": args},
+                except Exception as exc:
+                    span_attrs["tool_status"] = "error"
+                    logger.warning("Tool '%s' rejected or failed cleanly: %s", name, exc)
+                    payload = json.dumps({"error": str(exc)})
+                    tool_messages.append(
+                        ToolMessage(
+                            content=payload,
+                            name=name,
+                            tool_call_id=call_id,
+                            additional_kwargs={"tool_status": "error", "tool_args": args},
+                        )
                     )
-                )
 
         return {"messages": tool_messages}
 
@@ -204,9 +209,10 @@ class SupplyChainCopilotAgent:
         """Execute a single user query through the LangGraph agent and return ChatResponse."""
         t0 = time.perf_counter()
         compiled = await self._ensure_compiled()
-        final_state = await compiled.ainvoke(
-            {"messages": [HumanMessage(content=message)], "step_count": 0}
-        )
+        with trace_span("langgraph.agent.ainvoke"):
+            final_state = await compiled.ainvoke(
+                {"messages": [HumanMessage(content=message)], "step_count": 0}
+            )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
         messages: list[BaseMessage] = final_state.get("messages", [])
