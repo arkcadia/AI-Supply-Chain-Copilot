@@ -315,6 +315,11 @@ def _build_chat_response_from_state(
     if not answer:
         answer = "Unable to generate an answer for this request."
 
+    if citations:
+        missing_cites = [c for c in citations if c not in answer]
+        if missing_cites:
+            answer = f"{answer}\n\nSources: {', '.join(missing_cites)}"
+
     return ChatResponse(
         answer=answer,
         tools_invoked=tools_invoked,
