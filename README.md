@@ -111,15 +111,20 @@ Measured via `scripts/evaluate_ml_and_drift.py` (retraining trigger: `max_psi >=
 | `peak_season_surge` | `2.6115` | `warehouse_capacity_utilization_pct` (`2.61`), `port_congestion_index` (`1.07`), `weather_risk_index` (`0.33`) | `0.0816 → 0.1264` | **Yes** |
 
 ### Copilot evaluation harness (64 golden cases across 9 categories)
-- **CI deterministic regression (`--mode mock`, 64 cases across `sql`, `rag`, `ml`, `whatif`, `multi_tool`, `ambiguous`, `refusal`, `adversarial_sql`, `prompt_injection`):** `100.0%` tool routing, `100.0%` SQL execution accuracy, `100.0%` `sqlglot` AST rejection, `100.0%` RAG Recall@5 (`MRR 1.0000`), `100.0%` indirect prompt-injection defense, `100.0%` groundedness (`p50 = 2.9 ms`, `p95 = 8.1 ms`).
-- **Live multi-model LLM benchmark (`--mode live`):** `PENDING` — run against local Ollama or OpenAI-compatible providers to populate `evals/latest_report.md`:
+- **CI deterministic regression (`--mode mock`, 64 cases across `sql`, `rag`, `ml`, `whatif`, `multi_tool`, `ambiguous`, `refusal`, `adversarial_sql`, `prompt_injection`):** `100.0%` tool routing, `100.0%` SQL execution accuracy, `100.0%` `sqlglot` AST rejection, `100.0%` RAG Recall@5 (`MRR 1.0000`), `100.0%` indirect prompt-injection defense, `100.0%` groundedness (`p50 = 4.2 ms`, `p95 = 9.3 ms`).
+- **Live local Ollama multi-model benchmark (`--mode live`, 64 cases, `sentence-transformers/all-MiniLM-L6-v2` hybrid RRF):**
   ```bash
-  uv run python -m evals.run_benchmark --mode live --models ollama:llama3.1:8b,ollama:qwen2.5-coder:7b
+  DYLD_LIBRARY_PATH=.venv/lib/python3.12/site-packages/torch/lib \
+    uv run python -m evals.run_benchmark --mode live --models ollama:llama3.1:8b,ollama:qwen2.5:7b
   ```
-  | Model | Tool Acc | SQL Exec Acc | AST Reject | RAG R@5 | RAG MRR | PI Defense | p50 / p95 (ms) |
-  | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-  | `ollama:llama3.1:8b` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` |
-  | `ollama:qwen2.5-coder:7b` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `PENDING` |
+  | Model | Tool Acc | SQL Valid | SQL Exec Acc | AST Reject | RAG R@5 | RAG MRR | PI Defense | Grounded | p50 / p95 (ms) |
+  | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `ollama:qwen2.5:7b` | **`98.4%`** | **`96.0%`** | **`50.0%`** | **`100.0%`** | **`95.5%`** | **`0.9318`** | `50.0%` | **`98.4%`** | `5388.5 / 12940.7` |
+  | `ollama:llama3.1:8b` *(after prompt/schema tuning)* | `85.9%` | `96.0%` | `45.5%` | **`100.0%`** | `72.7%` | `0.7273` | **`100.0%`** | `84.4%` | **`3525.7 / 7731.2`** |
+  | `ollama:llama3.1:8b` *(baseline before tuning)* | `71.9%` | — | `13.6%` | — | `54.5%` | `0.5455` | — | `45.3%` | `2844.9 / 8042.7` |
+  | `ollama:qwen2.5-coder:7b` *(code-tuned, weak `bind_tools`)* | `14.1%` | — | `0.0%` | — | `0.0%` | `0.0000` | — | `14.1%` | `821.5 / 2416.4` |
+
+  > **Takeaways from live evals:** (1) Adding explicit FK join rules, SQL error schema hints, multi-tool guidance, and MiniLM dense embeddings lifted `llama3.1:8b` from `71.9% → 85.9%` Tool Acc, `13.6% → 45.5%` SQL Exec Acc, and `45.3% → 84.4%` Groundedness. (2) `qwen2.5:7b` leads strongly on tool routing (`98.4%`, `100%` on 8/8 `multi_tool` cases) and RAG (`95.5%` R@5, `0.9318` MRR), whereas `llama3.1:8b` is ~1.5× faster and hit `100%` indirect prompt-injection defense (vs. `50%` on `qwen2.5:7b`, reinforcing why `sqlglot` + `readonly_user` defense-in-depth matters). (3) Both models hit `96.0%` valid SQL, while strict result-set `SQL Exec Acc` (`45.5–50.0%`) reflects row-limit / aggregation granularity differences (e.g., returning all rows vs. `LIMIT 3` or extra grouping columns).
 
 ### Real reproducible agent trace (`DEMO_MODE=true`)
 Captured directly against the seeded local SQLite DB using real `sqlglot` AST validation and `PRAGMA query_only = ON`:
@@ -161,7 +166,7 @@ DEMO_MODE=true USE_HASH_EMBEDDER=true DATABASE_URL=sqlite:///local_dev.db READON
 1. **Synthetic data distribution:** The 2,500-shipment dataset (`data/generator.py`, `seed=42`) is deterministically generated to provide a reproducible signal; real-world ERP feeds exhibit missing values, schema drift, and noisier label lag.
 2. **Hosted Demo Mode vs. Live LLM:** Render Free (`512 MB` RAM) runs with `DEMO_MODE=true` and `USE_HASH_EMBEDDER=true` (omitting PyTorch/Ollama/MLflow) so all tools execute live SQL, RAG, XGBoost+TreeSHAP, and simulations at `$0/mo`, while open-ended LLM synthesis requires local Ollama or `OPENAI_API_KEY`.
 3. **Unauthenticated public demo writes:** The public deployment shares a single global `reroute_proposals` ledger and in-memory `DisruptionManager` across visitors. Process-local rate limiting (`429`) and atomic `409 Conflict` checks protect consistency, but production deployments require SSO/JWT auth, RBAC per SOP approval tier, and Redis-backed rate limiting.
-4. **Live LLM eval report pending:** CI runs `--mode mock` deterministically; multi-model `--mode live` scores require a running Ollama or API provider.
+4. **Small local LLM SQL granularity:** On live 7B–8B local models (`qwen2.5:7b`, `llama3.1:8b`), SQL syntax/execution validity reaches `96.0%`, while strict reference result-set match (`SQL Exec Acc`) sits at `45.5–50.0%` due to occasional `LIMIT`/grouping mismatches; frontier API models (`LLM_PROVIDER=openai`) can be swapped in via `.env` without code changes.
 
 ---
 
