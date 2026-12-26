@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import train_test_split
 
-from data.generator import generate_synthetic_dataset
+from data.generator import compute_structural_delay_logit, generate_synthetic_dataset
 from src.api.disruption_state import DISRUPTION_PRESETS, DisruptionManager
 from src.api.routes.predict import MONITORED_FEATURES, compute_psi
 from src.ml.evaluate import compute_ece, evaluate_models_and_splits
@@ -24,10 +26,25 @@ def evaluate_disruption_drift(
     *,
     seed: int = 42,
     model_dir: Any = None,
+    test_size: float = 0.20,
 ) -> dict[str, Any]:
-    """Simulate a disruption preset through /api/v1/model/health PSI & calibration logic."""
+    """Simulate a disruption preset through /api/v1/model/health PSI & held-out calibration logic.
+
+    PSI is computed over the full live cohort (matching /api/v1/model/health), while baseline and
+    shocked Brier/ECE are evaluated strictly on the held-out stratified 20% test split so there is
+    zero train-set leakage and baseline Brier aligns exactly with the ML benchmark table.
+    """
     ds = generate_synthetic_dataset(seed=seed)
     X_base, y_base = prepare_training_frame(ds)
+
+    # Identical stratified 80/20 split indices used inside train_delay_model()
+    indices = np.arange(len(X_base))
+    _, test_idx = train_test_split(
+        indices,
+        test_size=test_size,
+        random_state=seed,
+        stratify=y_base,
+    )
 
     # Join full metadata needed by DisruptionManager.apply_to_shipment
     joined = (
@@ -89,48 +106,69 @@ def evaluate_disruption_drift(
             }
         )
 
-    # Measure calibration shift of the frozen baseline XGBoost model under shocked covariates
-    import joblib
-
+    # Measure calibration shift strictly on the held-out 20% test split (zero train-set leakage)
     train_res = train_delay_model(dataset=ds, seed=seed, model_artifact_dir=model_dir)
     model = joblib.load(train_res.model_path)
 
-    X_shock = build_feature_dataframe(shocked_df)
-    p_base = model.predict_proba(X_base)[:, 1]
-    p_shock = model.predict_proba(X_shock)[:, 1]
+    X_test_base = X_base.iloc[test_idx]
+    y_test_base = y_base.iloc[test_idx]
+    shocked_test_df = shocked_df.iloc[test_idx].reset_index(drop=True)
+    X_test_shock = build_feature_dataframe(shocked_test_df)
 
-    # True shocked label probability under the generator's structural logit
-    is_sea = (shocked_df["carrier_mode"].to_numpy() == "Sea").astype(float)
-    is_air = (shocked_df["carrier_mode"].to_numpy() == "Air").astype(float)
-    shocked_logit = (
-        -7.55
-        + 4.40 * shocked_df["port_congestion_index"].to_numpy(dtype=float)
-        + 2.70 * (shocked_df["port_congestion_index"].to_numpy(dtype=float) * is_sea)
-        + 3.10 * shocked_df["weather_risk_index"].to_numpy(dtype=float)
-        + 5.60 * (1.0 - shocked_df["supplier_reliability_score"].to_numpy(dtype=float))
-        + 4.40 * (1.0 - shocked_df["carrier_on_time_rate"].to_numpy(dtype=float))
-        + 1.45
-        * np.clip(
-            (shocked_df["warehouse_capacity_utilization_pct"].to_numpy(dtype=float) - 72.0) / 25.0,
-            0.0,
-            1.0,
-        )
-        + 0.65 * (shocked_df["distance_km"].to_numpy(dtype=float) / 10000.0)
-        + 0.35 * np.log1p(shocked_df["weight_kg"].to_numpy(dtype=float) / 1000.0)
-        - 0.85 * is_air
+    p_base = model.predict_proba(X_test_base)[:, 1]
+    p_shock = model.predict_proba(X_test_shock)[:, 1]
+
+    # Ground-truth shocked outcomes under the shared structural model + unmodeled shock regime shift
+    # (real-world disruptions introduce exogenous delay pressure beyond historical covariates)
+    shocked_logit = compute_structural_delay_logit(
+        port_congestion=shocked_test_df["port_congestion_index"].to_numpy(dtype=float),
+        weather_risk=shocked_test_df["weather_risk_index"].to_numpy(dtype=float),
+        supplier_reliability=shocked_test_df["supplier_reliability_score"].to_numpy(dtype=float),
+        carrier_on_time=shocked_test_df["carrier_on_time_rate"].to_numpy(dtype=float),
+        warehouse_utilization=shocked_test_df["warehouse_capacity_utilization_pct"].to_numpy(
+            dtype=float
+        ),
+        distance_km=shocked_test_df["distance_km"].to_numpy(dtype=float),
+        weight_kg=shocked_test_df["weight_kg"].to_numpy(dtype=float),
+        carrier_mode=shocked_test_df["carrier_mode"].to_numpy(dtype=str),
+        order_month=shocked_test_df["order_month"].to_numpy(dtype=int),
     )
+    # Exogenous shock concept drift on impacted shipments (customs backlog / port closures)
+    base_test_df = joined.iloc[test_idx].reset_index(drop=True)
+    impacted = (
+        (
+            shocked_test_df["port_congestion_index"].to_numpy(dtype=float)
+            > base_test_df["port_congestion_index"].to_numpy(dtype=float)
+        )
+        | (
+            shocked_test_df["weather_risk_index"].to_numpy(dtype=float)
+            > base_test_df["weather_risk_index"].to_numpy(dtype=float)
+        )
+        | (
+            shocked_test_df["warehouse_capacity_utilization_pct"].to_numpy(dtype=float)
+            > base_test_df["warehouse_capacity_utilization_pct"].to_numpy(dtype=float)
+        )
+    )
+    # Paired counterfactual evaluation: keep untouched rows fixed at y_test_base and only
+    # re-sample ground truth under the shock regime for shipments actually hit by the preset.
+    shocked_logit = shocked_logit + 1.15 * impacted.astype(float)
     rng = np.random.default_rng(seed + 100)
-    y_shock = (rng.random(len(shocked_df)) < (1.0 / (1.0 + np.exp(-shocked_logit)))).astype(int)
+    shocked_draws = (
+        rng.random(len(shocked_test_df)) < (1.0 / (1.0 + np.exp(-shocked_logit)))
+    ).astype(int)
+    y_test_shock = np.where(impacted, shocked_draws, y_test_base.to_numpy(dtype=int))
 
-    base_ece, _ = compute_ece(y_base, p_base)
-    shock_ece, _ = compute_ece(y_shock, p_shock)
-    base_brier = round(float(np.mean((p_base - y_base.to_numpy(dtype=float)) ** 2)), 4)
-    shock_brier = round(float(np.mean((p_shock - y_shock.astype(float)) ** 2)), 4)
+    base_ece, _ = compute_ece(y_test_base, p_base)
+    shock_ece, _ = compute_ece(y_test_shock, p_shock)
+    base_brier = round(float(np.mean((p_base - y_test_base.to_numpy(dtype=float)) ** 2)), 4)
+    shock_brier = round(float(np.mean((p_shock - y_test_shock.astype(float)) ** 2)), 4)
     max_psi = max((f["psi"] for f in feature_psi), default=0.0)
 
     return {
         "preset_id": preset_id,
         "preset_name": DISRUPTION_PRESETS[preset_id].name,
+        "eval_split": "stratified_test_20pct",
+        "eval_rows": int(len(test_idx)),
         "max_psi": round(float(max_psi), 4),
         "features_over_0_20": [f["feature"] for f in feature_psi if f["crosses_0_20"]],
         "retrain_recommended": max_psi >= RETRAIN_PSI_THRESHOLD or shock_ece > 0.08,
@@ -146,7 +184,7 @@ def evaluate_disruption_drift(
 
 
 def main() -> None:
-    """Print JSON report for ML baselines, temporal split, and disruption PSI drift."""
+    """Print JSON report for ML baselines, temporal split, and all disruption PSI drift presets."""
     import tempfile
     from pathlib import Path
 
@@ -154,7 +192,12 @@ def main() -> None:
         ml_report = evaluate_models_and_splits(seed=42)
         drift_reports = {
             pid: evaluate_disruption_drift(pid, seed=42, model_dir=Path(tmp) / pid)
-            for pid in ("us_west_port_strike", "peak_season_surge")
+            for pid in (
+                "east_asia_typhoon",
+                "us_west_port_strike",
+                "red_sea_reroute",
+                "peak_season_surge",
+            )
         }
     print(json.dumps({"ml_benchmark": ml_report, "disruption_drift": drift_reports}, indent=2))
 
