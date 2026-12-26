@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["ollama", "openai"] = "ollama"
     demo_mode: bool = False
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1:8b"
+    ollama_model: str = "qwen2.5:7b"
     openai_api_base: str | None = None
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"

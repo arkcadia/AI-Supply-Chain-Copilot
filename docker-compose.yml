@@ -54,7 +54,7 @@ services:
     restart: "no"
     environment:
       OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
     entrypoint:
       - /bin/sh
       - -c
@@ -106,8 +106,6 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-supply_chain}
-      POSTGRES_USER: ${POSTGRES_USER:-copilot_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-copilot_admin_dev}
       READONLY_DB_USER: ${READONLY_DB_USER:-readonly_user}
       READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:-readonly_dev_pass}
       MLFLOW_TRACKING_URI: http://mlflow:5000
@@ -144,7 +142,7 @@ services:
       MODEL_ARTIFACT_DIR: /app/models
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
       OPENAI_API_BASE: ${OPENAI_API_BASE:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
