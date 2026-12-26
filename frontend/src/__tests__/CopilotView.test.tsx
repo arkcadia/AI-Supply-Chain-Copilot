@@ -149,4 +149,24 @@ describe('CopilotView & MCP Audit Drawer', () => {
       screen.getByText(/SELECT shipment_id FROM shipments LIMIT 2;/i)
     ).toBeInTheDocument();
   });
+
+  it('displays an explicit Demo Mode banner only when llmModel is deterministic-demo', () => {
+    const { rerender } = renderWithQuery(
+      <CopilotView llmModel="deterministic-demo" />
+    );
+    expect(
+      screen.getByText(/Deterministic Tool Router \(Demo Mode\)/i)
+    ).toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <CopilotView llmModel="qwen2.5:7b" />
+      </QueryClientProvider>
+    );
+    expect(
+      screen.queryByText(/Deterministic Tool Router \(Demo Mode\)/i)
+    ).not.toBeInTheDocument();
+  });
 });

@@ -30,6 +30,7 @@ interface CopilotViewProps {
   onConsumeInitialPrompt?: () => void;
   enableStreaming?: boolean;
   compact?: boolean;
+  llmModel?: string;
 }
 
 const SAMPLE_PROMPTS: Array<{ tag: string; text: string }> = [
@@ -58,7 +59,9 @@ export function CopilotView({
   onConsumeInitialPrompt,
   enableStreaming = false,
   compact = false,
+  llmModel,
 }: CopilotViewProps = {}) {
+  const isDemoRouter = llmModel === 'deterministic-demo';
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('trace');
@@ -225,6 +228,19 @@ export function CopilotView({
             : 'xl:col-span-8 flex flex-col border-r border-line bg-panel'
         }
       >
+        {isDemoRouter && (
+          <div
+            role="status"
+            className="px-3.5 py-1.5 bg-warn/10 border-b border-warn/30 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0"
+          >
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-warn">
+              Deterministic Tool Router (Demo Mode)
+            </span>
+            <span className="text-muted">
+              Live SQL, Hybrid RAG &amp; XGBoost · Connect Ollama or API key for freeform LLM
+            </span>
+          </div>
+        )}
         <div className={`flex-1 ${compact ? 'p-4' : 'p-5'} space-y-4 overflow-y-auto`}>
           {turns.length === 0 ? (
             <div className={`${compact ? 'py-4' : 'max-w-2xl mx-auto py-10'} space-y-4`}>
