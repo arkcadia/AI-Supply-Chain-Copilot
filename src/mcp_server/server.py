@@ -1,4 +1,4 @@
-"""FastMCP server exposing 4 strictly validated, guardrailed supply chain tools."""
+"""FastMCP server exposing 5 strictly validated, guardrailed supply chain tools."""
 
 from __future__ import annotations
 
@@ -31,14 +31,14 @@ def create_mcp_server(
     predictor: DelayPredictor | None = None,
     embedder: EmbeddingProvider | None = None,
 ) -> FastMCP:
-    """Construct the FastMCP server with the 4 standardized supply chain tools."""
+    """Construct the FastMCP server with the 5 standardized supply chain tools."""
     cfg = settings or get_settings()
     mcp = FastMCP(
         name="ai-supply-chain-copilot",
         instructions=(
             "Supply Chain Copilot MCP server providing two-layer read-only SQL analytics, "
-            "pgvector SLA/SOP retrieval, XGBoost+SHAP delay risk prediction, and What-If "
-            "carrier/mode scenario simulation."
+            "hybrid pgvector+tsvector RRF SLA/SOP retrieval, XGBoost+SHAP delay risk prediction, "
+            "What-If carrier/mode simulation, and HiGHS MILP constrained portfolio optimization."
         ),
         host=cfg.mcp_host,
         port=cfg.mcp_port,

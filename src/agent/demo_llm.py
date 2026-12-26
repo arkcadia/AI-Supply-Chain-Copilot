@@ -112,13 +112,30 @@ def _plan_tool_calls(prompt: str) -> list[dict[str, Any]]:
             "GROUP BY c.carrier_id, c.name, c.mode, c.on_time_rate "
             "ORDER BY c.on_time_rate DESC LIMIT 8"
         )
-    else:
+    elif any(kw in lower for kw in ("rate", "percent", "pct", "ratio", "worst", "%")):
         sql = (
-            "SELECT sup.name AS supplier, COUNT(sh.shipment_id) AS delayed_shipments, "
+            "SELECT sup.name AS supplier, "
+            "COUNT(sh.shipment_id) AS total_shipments, "
+            "SUM(CASE WHEN sh.is_delayed THEN 1 ELSE 0 END) AS delayed_shipments, "
+            "ROUND(100.0 * AVG(CASE WHEN sh.is_delayed THEN 1.0 ELSE 0.0 END), 1) "
+            "AS delay_rate_pct, "
             "ROUND(AVG(sh.port_congestion_index), 2) AS avg_port_congestion "
             "FROM shipments sh JOIN suppliers sup ON sh.supplier_id = sup.supplier_id "
-            "WHERE sh.is_delayed = TRUE "
             "GROUP BY sup.supplier_id, sup.name "
+            "HAVING COUNT(sh.shipment_id) >= 20 "
+            "ORDER BY delay_rate_pct DESC LIMIT 5"
+        )
+    else:
+        sql = (
+            "SELECT sup.name AS supplier, "
+            "COUNT(sh.shipment_id) AS total_shipments, "
+            "SUM(CASE WHEN sh.is_delayed THEN 1 ELSE 0 END) AS delayed_shipments, "
+            "ROUND(100.0 * AVG(CASE WHEN sh.is_delayed THEN 1.0 ELSE 0.0 END), 1) "
+            "AS delay_rate_pct, "
+            "ROUND(AVG(sh.port_congestion_index), 2) AS avg_port_congestion "
+            "FROM shipments sh JOIN suppliers sup ON sh.supplier_id = sup.supplier_id "
+            "GROUP BY sup.supplier_id, sup.name "
+            "HAVING COUNT(sh.shipment_id) >= 20 "
             "ORDER BY delayed_shipments DESC LIMIT 5"
         )
 

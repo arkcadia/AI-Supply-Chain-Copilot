@@ -565,6 +565,7 @@ export function App() {
             onConsumeInitialPrompt={handleConsumePrompt}
             enableStreaming
             compact={aipDrawerOpen && activeTab !== 'copilot'}
+            llmModel={healthQuery.data?.llm_model}
           />
         </div>
       </main>
