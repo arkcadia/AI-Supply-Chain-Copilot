@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   AlertCircle,
   ChevronRight,
   Globe,
+  LayoutPanelLeft,
   Maximize2,
   RefreshCw,
   RotateCcw,
@@ -24,26 +25,35 @@ import {
   useWarehouses,
 } from './api/queries';
 import { Sidebar, type NavTab, type RiskFilter } from './components/layout/Sidebar';
+import { ResizeHandle } from './components/layout/ResizeHandle';
 import {
   DisruptionControl,
   ModelHealthControl,
 } from './components/layout/TelemetryControls';
+import { DEFAULT_LAYOUT, usePersistentLayout } from './hooks/usePersistentLayout';
 import { CorridorMap } from './components/map/CorridorMap';
 import { ShipmentTable } from './components/shipments/ShipmentTable';
 import { ShipmentInspector } from './components/inspector/ShipmentInspector';
+import { LiveEventsView } from './components/events/LiveEventsView';
 import { WarehousesView } from './components/warehouses/WarehousesView';
 import { ProposalsView } from './components/proposals/ProposalsView';
 import { CopilotView } from './components/copilot/CopilotView';
 import { WAREHOUSE_COORDS, resolveWarehouseId, riskFromCongestion } from './lib/geo';
+import { DEFAULT_MAP_TRANSFORM, type MapTransform } from './lib/worldMap';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string | null>(null);
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null);
+  const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
   const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
   const [aipDrawerOpen, setAipDrawerOpen] = useState<boolean>(false);
   const [dark, setDark] = useState<boolean>(true);
+  const [mapTransform, setMapTransform] = useState<MapTransform>(DEFAULT_MAP_TRANSFORM);
+  const [showMapHazards, setShowMapHazards] = useState<boolean>(true);
+  const overviewSplitRef = useRef<HTMLDivElement | null>(null);
+  const { layout, updateLayout, resetLayout, isCustomized } = usePersistentLayout();
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -148,20 +158,24 @@ export function App() {
     liveSignalsQuery.isFetching;
 
   const activeError =
-    activeTab === 'warehouses'
-      ? warehousesQuery.error
-      : activeTab === 'approvals'
-        ? proposalsQuery.error
-        : shipmentsQuery.error ?? warehousesQuery.error;
+    activeTab === 'events'
+      ? liveSignalsQuery.error
+      : activeTab === 'warehouses'
+        ? warehousesQuery.error
+        : activeTab === 'approvals'
+          ? proposalsQuery.error
+          : shipmentsQuery.error ?? warehousesQuery.error;
 
   const moduleLabel =
     activeTab === 'overview'
       ? 'Control Tower'
-      : activeTab === 'warehouses'
-        ? 'Hub Network'
-        : activeTab === 'approvals'
-          ? 'Approval Ledger'
-          : 'AIP Assist';
+      : activeTab === 'events'
+        ? 'Global Events'
+        : activeTab === 'warehouses'
+          ? 'Hub Network'
+          : activeTab === 'approvals'
+            ? 'Approval Ledger'
+            : 'AIP Assist';
 
   const filterChips: Array<{
     id: RiskFilter;
@@ -183,6 +197,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         alertWarehouseCount={alertWarehouses.length}
+        liveSignalCount={liveSignalsQuery.data?.active_count ?? 0}
         pendingProposalCount={pendingProposalCount}
         health={healthQuery.data}
         healthError={healthQuery.isError}
@@ -261,7 +276,10 @@ export function App() {
               isBusy={
                 applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
               }
-              onApply={(presetId) => applyDisruptionMutation.mutate(presetId)}
+              onApply={(presetId) => {
+                if (presetId === 'live_world') setShowMapHazards(true);
+                applyDisruptionMutation.mutate(presetId);
+              }}
               onReset={() => resetDisruptionMutation.mutate()}
             />
 
@@ -270,6 +288,19 @@ export function App() {
               modelInfo={modelQuery.data}
               modelHealth={modelHealthQuery.data}
             />
+
+            {isCustomized && (
+              <button
+                type="button"
+                onClick={resetLayout}
+                title="Reset custom panel sizes to default"
+                aria-label="Reset panel layout"
+                className="ui-btn hidden xl:inline-flex items-center gap-1 px-2 h-7 rounded-[3px] border border-line bg-panel hover:bg-elevated text-[11px] text-muted hover:text-ink cursor-pointer"
+              >
+                <LayoutPanelLeft className="w-3 h-3" />
+                <span>Reset Layout</span>
+              </button>
+            )}
 
             {activeTab !== 'copilot' && (
               <button
@@ -473,9 +504,13 @@ export function App() {
               </div>
             </section>
 
-            {/* Primary Canvas (Corridor Map + Object Table) + Docked Object Inspector */}
-            <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-0">
-              <div className="xl:col-span-7 2xl:col-span-8 flex flex-col divide-y divide-line min-w-0 min-h-0 lg:overflow-y-auto">
+            {/* Primary Resizable Canvas (Corridor Map ↕ Object Table) ↔ Docked Object Inspector */}
+            <div
+              ref={overviewSplitRef}
+              style={{ '--split-side-pct': `${layout.overviewInspectorPct}%` } as CSSProperties}
+              className="flex-1 workspace-split min-h-0"
+            >
+              <div className="workspace-split-main flex flex-col min-w-0 min-h-0 lg:overflow-y-auto">
                 <CorridorMap
                   shipments={filteredShipments}
                   warehouses={warehouses}
@@ -485,6 +520,31 @@ export function App() {
                   onSelectWarehouse={setSelectedWarehouseId}
                   liveSignals={liveSignalsQuery.data?.signals}
                   liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
+                  mapHeightPx={layout.overviewMapHeightPx}
+                  mapTransform={mapTransform}
+                  onMapTransformChange={setMapTransform}
+                  showHazards={showMapHazards}
+                  onToggleHazards={() => setShowMapHazards((v) => !v)}
+                  onEnableLiveWorld={() => {
+                    setShowMapHazards(true);
+                    applyDisruptionMutation.mutate('live_world');
+                  }}
+                  onInspectEventInTab={(signalId) => {
+                    setFocusedEventId(signalId);
+                    setActiveTab('events');
+                  }}
+                />
+                <ResizeHandle
+                  orientation="horizontal"
+                  label="Resize corridor map height"
+                  onDelta={(deltaPx) =>
+                    updateLayout((prev) => ({
+                      overviewMapHeightPx: prev.overviewMapHeightPx + deltaPx,
+                    }))
+                  }
+                  onReset={() =>
+                    updateLayout({ overviewMapHeightPx: DEFAULT_LAYOUT.overviewMapHeightPx })
+                  }
                 />
                 <ShipmentTable
                   shipments={filteredShipments}
@@ -494,7 +554,24 @@ export function App() {
                 />
               </div>
 
-              <aside className="xl:col-span-5 2xl:col-span-4 border-t xl:border-t-0 xl:border-l border-line bg-panel min-w-0 lg:overflow-y-auto">
+              <ResizeHandle
+                orientation="vertical"
+                label="Resize entity inspector width"
+                className="hidden xl:flex"
+                onDelta={(deltaPx) => {
+                  const containerW =
+                    overviewSplitRef.current?.getBoundingClientRect().width || 1280;
+                  const deltaPct = -(deltaPx / containerW) * 100;
+                  updateLayout((prev) => ({
+                    overviewInspectorPct: prev.overviewInspectorPct + deltaPct,
+                  }));
+                }}
+                onReset={() =>
+                  updateLayout({ overviewInspectorPct: DEFAULT_LAYOUT.overviewInspectorPct })
+                }
+              />
+
+              <aside className="workspace-split-side border-t xl:border-t-0 border-line bg-panel min-w-0 lg:overflow-y-auto">
                 <ShipmentInspector
                   key={selectedShipment?.shipment_id ?? 'empty'}
                   shipment={selectedShipment}
@@ -509,6 +586,51 @@ export function App() {
               </aside>
             </div>
           </div>
+        )}
+
+        {activeTab === 'events' && (
+          <LiveEventsView
+            snapshot={liveSignalsQuery.data}
+            warehouses={warehouses}
+            isLoading={liveSignalsQuery.isLoading}
+            liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
+            isDisruptionBusy={
+              applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
+            }
+            initialSignalId={focusedEventId}
+            mapHeightPx={layout.eventsMapHeightPx}
+            inspectorPct={layout.eventsInspectorPct}
+            onResizeMapHeight={(deltaPx) =>
+              updateLayout((prev) => ({
+                eventsMapHeightPx: prev.eventsMapHeightPx + deltaPx,
+              }))
+            }
+            onResetMapHeight={() =>
+              updateLayout({ eventsMapHeightPx: DEFAULT_LAYOUT.eventsMapHeightPx })
+            }
+            onResizeInspectorPct={(deltaPct) =>
+              updateLayout((prev) => ({
+                eventsInspectorPct: prev.eventsInspectorPct + deltaPct,
+              }))
+            }
+            onResetInspectorPct={() =>
+              updateLayout({ eventsInspectorPct: DEFAULT_LAYOUT.eventsInspectorPct })
+            }
+            mapTransform={mapTransform}
+            onMapTransformChange={setMapTransform}
+            onToggleLiveWorld={(enable) => {
+              if (enable) {
+                setShowMapHazards(true);
+                applyDisruptionMutation.mutate('live_world');
+              } else {
+                resetDisruptionMutation.mutate();
+              }
+            }}
+            onAskCopilot={(prompt) => {
+              setPendingCopilotPrompt(prompt);
+              setAipDrawerOpen(true);
+            }}
+          />
         )}
 
         {activeTab === 'warehouses' && (
@@ -544,14 +666,30 @@ export function App() {
         <div
           role={aipDrawerOpen && activeTab !== 'copilot' ? 'dialog' : undefined}
           aria-label={aipDrawerOpen && activeTab !== 'copilot' ? 'AIP Assist drawer' : undefined}
+          style={
+            aipDrawerOpen && activeTab !== 'copilot'
+              ? { width: `${layout.drawerWidthPx}px`, maxWidth: '94vw' }
+              : undefined
+          }
           className={
             activeTab === 'copilot'
               ? 'flex-1 flex flex-col min-h-0 overflow-hidden'
               : aipDrawerOpen
-                ? 'fixed top-10 right-0 bottom-0 w-full max-w-[540px] z-40 border-l border-line bg-panel shadow-2xl flex flex-col overflow-hidden'
+                ? 'fixed top-10 right-0 bottom-0 z-40 border-l border-line bg-panel shadow-2xl flex flex-row overflow-hidden'
                 : 'hidden'
           }
         >
+          {aipDrawerOpen && activeTab !== 'copilot' && (
+            <ResizeHandle
+              orientation="vertical"
+              label="Resize AIP Assist drawer"
+              onDelta={(deltaPx) =>
+                updateLayout((prev) => ({ drawerWidthPx: prev.drawerWidthPx - deltaPx }))
+              }
+              onReset={() => updateLayout({ drawerWidthPx: DEFAULT_LAYOUT.drawerWidthPx })}
+            />
+          )}
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
           {aipDrawerOpen && activeTab !== 'copilot' && (
             <div className="h-10 px-3.5 bg-sidebar border-b border-line flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
@@ -594,6 +732,7 @@ export function App() {
             compact={aipDrawerOpen && activeTab !== 'copilot'}
             llmModel={healthQuery.data?.llm_model}
           />
+          </div>
         </div>
       </main>
     </div>

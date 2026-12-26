@@ -556,6 +556,14 @@ test.describe('Control Tower E2E Workflows', () => {
   test('activates Live World Mode, renders map hazard rings and clickable TreeSHAP provenance', async ({
     page,
   }) => {
+    // Bottom footer Events toggle is visible right from baseline and can activate Live World Mode
+    const mapFooter = page.locator('[data-map-telemetry-footer="true"]');
+    const footerHazardToggle = mapFooter.getByRole('button', {
+      name: /Toggle live hazard markers/i,
+    });
+    await expect(footerHazardToggle).toBeVisible();
+    await expect(mapFooter.getByText(/EVENTS \(2\)/i)).toBeVisible();
+
     await page.getByRole('button', { name: 'Disruption scenario injector' }).click();
     await page.getByRole('button', { name: /Live World Mode/i }).click();
 
@@ -570,8 +578,88 @@ test.describe('Control Tower E2E Workflows', () => {
       'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
     );
 
+    // Click hazard ring to pin it, move mouse away, verify Source link stays visible & clickable
+    await page.locator('[data-signal-hit="true"]').first().click();
+    await page.mouse.move(10, 10);
+    await expect(page.getByText('PINNED')).toBeVisible();
+    const pinnedSource = page.locator('[data-pinned-signal-source="true"]');
+    await expect(pinnedSource).toBeVisible();
+    await expect(pinnedSource).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
+    );
+
+    // Jump straight to the Global Events tab via Details button
+    await page.getByRole('button', { name: /^Details$/i }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Global Events', exact: true })
+    ).toBeVisible();
+    await expect(page.locator('[data-events-only-layer="true"]')).toBeVisible();
+    await expect(page.locator('[data-corridor-hit="true"]')).toHaveCount(0);
+    await expect(page.locator('[data-event-marker="true"]')).toHaveCount(2);
+    await expect(page.locator('[data-event-inspector-source="true"]')).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
+    );
+
+    // Return to Overview and test bottom-footer hazard toggle + fullscreen + reset baseline
+    await page.getByRole('button', { name: 'Control Tower (Overview)' }).click();
+    await expect(footerHazardToggle).toBeVisible();
+    await footerHazardToggle.click();
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);
+    await expect(mapFooter.getByText(/HAZARDS HIDDEN \(2\)/i)).toBeVisible();
+    await footerHazardToggle.click();
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(2);
+
+    await page.getByRole('button', { name: /Enter fullscreen map/i }).click();
+    await expect(page.locator('[data-map-fullscreen="true"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-map-fullscreen="true"]')).toHaveCount(0);
+
     await page.getByRole('button', { name: /Reset Baseline/i }).click();
     await expect(page.getByText('Live World Mode Active')).toHaveCount(0);
     await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);
+  });
+
+  test('persists shared map zoom state across tab switches without resetting', async ({
+    page,
+  }) => {
+    await expect(page.getByText(/NATURAL EARTH · 1\.0X/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.getByText(/NATURAL EARTH · 1\.8X/i)).toBeVisible();
+
+    // Switch to Global Events tab -> shared zoom level stays 1.8X
+    await page.getByRole('button', { name: 'Global Events (Live World)' }).click();
+    await expect(page.getByText(/1\.8X/i)).toBeVisible();
+
+    // Switch to Warehouses and back to Overview -> zoom still 1.8X
+    await page.getByRole('button', { name: 'Warehouse Hub Network' }).click();
+    await page.getByRole('button', { name: 'Control Tower (Overview)' }).click();
+    await expect(page.getByText(/NATURAL EARTH · 1\.8X/i)).toBeVisible();
+  });
+
+  test('resizes workspace panels via drag handles and resets layout', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const inspector = page.locator('aside.workspace-split-side');
+    const initialBox = await inspector.boundingBox();
+    expect(initialBox).not.toBeNull();
+
+    // Drag vertical separator right to make the right inspector narrower and map wider
+    const vSep = page.getByRole('separator', { name: 'Resize entity inspector width' });
+    const sepBox = await vSep.boundingBox();
+    expect(sepBox).not.toBeNull();
+    await page.mouse.move(sepBox!.x + sepBox!.width / 2, sepBox!.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(sepBox!.x + 140, sepBox!.y + 80, { steps: 5 });
+    await page.mouse.up();
+
+    const resizedBox = await inspector.boundingBox();
+    expect(resizedBox!.width).toBeLessThan(initialBox!.width - 80);
+
+    // Reset Layout button appears and restores default panel widths
+    await page.getByRole('button', { name: 'Reset panel layout' }).click();
+    const restoredBox = await inspector.boundingBox();
+    expect(Math.abs(restoredBox!.width - initialBox!.width)).toBeLessThan(8);
   });
 });

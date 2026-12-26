@@ -177,3 +177,32 @@ input[type="range"].clean-range::-moz-range-thumb {
     transition: none;
   }
 }
+
+/* Responsive resizable split panes (stacked < xl, draggable side-by-side >= xl) */
+@layer components {
+  .workspace-split {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .workspace-split-main,
+  .workspace-split-side {
+    width: 100%;
+  }
+
+  @media (min-width: 1280px) {
+    .workspace-split {
+      flex-direction: row;
+    }
+
+    .workspace-split-main {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+
+    .workspace-split-side {
+      width: var(--split-side-pct, 36%);
+      flex-shrink: 0;
+    }
+  }
+}

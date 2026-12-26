@@ -2,6 +2,7 @@ import {
   ClipboardCheck,
   Globe2,
   Moon,
+  Radio,
   Sparkles,
   Sun,
   Warehouse,
@@ -9,13 +10,14 @@ import {
 import type { HealthResponse, ModelInfoResponse } from '../../api/types';
 import { BrandLogo } from './BrandLogo';
 
-export type NavTab = 'overview' | 'warehouses' | 'approvals' | 'copilot';
+export type NavTab = 'overview' | 'events' | 'warehouses' | 'approvals' | 'copilot';
 export type RiskFilter = 'all' | 'high' | 'medium' | 'low';
 
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   alertWarehouseCount: number;
+  liveSignalCount?: number;
   pendingProposalCount?: number;
   health?: HealthResponse;
   healthError: boolean;
@@ -28,6 +30,7 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   alertWarehouseCount,
+  liveSignalCount = 0,
   pendingProposalCount = 0,
   health,
   healthError,
@@ -41,13 +44,21 @@ export function Sidebar({
     shortLabel: string;
     icon: typeof Globe2;
     badge?: number;
-    accent?: 'warn' | 'aip';
+    accent?: 'warn' | 'risk' | 'aip';
   }> = [
     {
       id: 'overview',
       label: 'Control Tower (Overview)',
       shortLabel: 'Map',
       icon: Globe2,
+    },
+    {
+      id: 'events',
+      label: 'Global Events (Live World)',
+      shortLabel: 'Events',
+      icon: Radio,
+      badge: liveSignalCount > 0 ? liveSignalCount : undefined,
+      accent: liveSignalCount > 0 ? 'risk' : undefined,
     },
     {
       id: 'warehouses',
@@ -130,7 +141,13 @@ export function Sidebar({
                   }`}
                 />
                 {item.badge !== undefined && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[14px] h-[14px] px-1 rounded-[2px] bg-warn/20 border border-warn/50 text-warn font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums">
+                  <span
+                    className={`absolute top-1.5 right-1.5 min-w-[14px] h-[14px] px-1 rounded-[2px] border font-mono text-[9px] font-semibold flex items-center justify-center tabular-nums ${
+                      item.accent === 'risk'
+                        ? 'bg-risk/20 border-risk/50 text-risk'
+                        : 'bg-warn/20 border-warn/50 text-warn'
+                    }`}
+                  >
                     {item.badge}
                   </span>
                 )}
