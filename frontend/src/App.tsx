@@ -39,6 +39,7 @@ import { WarehousesView } from './components/warehouses/WarehousesView';
 import { ProposalsView } from './components/proposals/ProposalsView';
 import { CopilotView } from './components/copilot/CopilotView';
 import { WAREHOUSE_COORDS, resolveWarehouseId, riskFromCongestion } from './lib/geo';
+import { DEFAULT_MAP_TRANSFORM, type MapTransform } from './lib/worldMap';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
@@ -49,6 +50,8 @@ export function App() {
   const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
   const [aipDrawerOpen, setAipDrawerOpen] = useState<boolean>(false);
   const [dark, setDark] = useState<boolean>(true);
+  const [mapTransform, setMapTransform] = useState<MapTransform>(DEFAULT_MAP_TRANSFORM);
+  const [showMapHazards, setShowMapHazards] = useState<boolean>(true);
   const overviewSplitRef = useRef<HTMLDivElement | null>(null);
   const { layout, updateLayout, resetLayout, isCustomized } = usePersistentLayout();
 
@@ -273,7 +276,10 @@ export function App() {
               isBusy={
                 applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
               }
-              onApply={(presetId) => applyDisruptionMutation.mutate(presetId)}
+              onApply={(presetId) => {
+                if (presetId === 'live_world') setShowMapHazards(true);
+                applyDisruptionMutation.mutate(presetId);
+              }}
               onReset={() => resetDisruptionMutation.mutate()}
             />
 
@@ -515,6 +521,10 @@ export function App() {
                   liveSignals={liveSignalsQuery.data?.signals}
                   liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
                   mapHeightPx={layout.overviewMapHeightPx}
+                  mapTransform={mapTransform}
+                  onMapTransformChange={setMapTransform}
+                  showHazards={showMapHazards}
+                  onToggleHazards={() => setShowMapHazards((v) => !v)}
                   onInspectEventInTab={(signalId) => {
                     setFocusedEventId(signalId);
                     setActiveTab('events');
@@ -602,9 +612,15 @@ export function App() {
             onResetInspectorPct={() =>
               updateLayout({ eventsInspectorPct: DEFAULT_LAYOUT.eventsInspectorPct })
             }
+            mapTransform={mapTransform}
+            onMapTransformChange={setMapTransform}
             onToggleLiveWorld={(enable) => {
-              if (enable) applyDisruptionMutation.mutate('live_world');
-              else resetDisruptionMutation.mutate();
+              if (enable) {
+                setShowMapHazards(true);
+                applyDisruptionMutation.mutate('live_world');
+              } else {
+                resetDisruptionMutation.mutate();
+              }
             }}
             onAskCopilot={(prompt) => {
               setPendingCopilotPrompt(prompt);

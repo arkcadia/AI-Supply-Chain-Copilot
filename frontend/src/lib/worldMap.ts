@@ -6,6 +6,14 @@ import worldData from 'world-atlas/countries-110m.json';
 export const MAP_WIDTH = 820;
 export const MAP_HEIGHT = 320;
 
+export interface MapTransform {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export const DEFAULT_MAP_TRANSFORM: MapTransform = { scale: 1, x: 0, y: 0 };
+
 export const STATIC_WORLD_GEO = (() => {
   const topo = worldData as unknown as Topology<{
     countries: GeometryCollection;

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ExternalLink,
   Eye,
@@ -21,7 +21,13 @@ import {
   resolveWarehouseId,
   riskFromCongestion,
 } from '../../lib/geo';
-import { MAP_HEIGHT, MAP_WIDTH, STATIC_WORLD_GEO } from '../../lib/worldMap';
+import {
+  DEFAULT_MAP_TRANSFORM,
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  STATIC_WORLD_GEO,
+  type MapTransform,
+} from '../../lib/worldMap';
 
 interface CorridorMapProps {
   shipments: ShipmentSummary[];
@@ -34,6 +40,12 @@ interface CorridorMapProps {
   liveWorldActive?: boolean;
   onInspectEventInTab?: (signalId: string) => void;
   mapHeightPx?: number;
+  mapTransform?: MapTransform;
+  onMapTransformChange?: (
+    next: MapTransform | ((prev: MapTransform) => MapTransform)
+  ) => void;
+  showHazards?: boolean;
+  onToggleHazards?: () => void;
 }
 
 interface CorridorArc {
@@ -102,25 +114,42 @@ export function CorridorMap({
   liveWorldActive = false,
   onInspectEventInTab,
   mapHeightPx = 268,
+  mapTransform,
+  onMapTransformChange,
+  showHazards: controlledShowHazards,
+  onToggleHazards,
 }: CorridorMapProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
-  const [showHazards, setShowHazards] = useState<boolean>(true);
+  const [internalShowHazards, setInternalShowHazards] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
+  const [internalTransform, setInternalTransform] = useState<MapTransform>(
+    DEFAULT_MAP_TRANSFORM
+  );
   const [dragging, setDragging] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragStart = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+
+  const transform = mapTransform ?? internalTransform;
+  const setTransform = onMapTransformChange ?? setInternalTransform;
+  const showHazards = controlledShowHazards ?? internalShowHazards;
+  const handleToggleHazards = () => {
+    if (onToggleHazards) {
+      onToggleHazards();
+    } else {
+      setInternalShowHazards((v) => !v);
+    }
+  };
 
   useEffect(() => {
     if (!liveWorldActive) {
       setSelectedSignalId(null);
       setHoveredSignalId(null);
-    } else {
-      setShowHazards(true);
+    } else if (controlledShowHazards === undefined) {
+      setInternalShowHazards(true);
     }
-  }, [liveWorldActive]);
+  }, [liveWorldActive, controlledShowHazards]);
 
   useEffect(() => {
     if (!showHazards) {
@@ -217,8 +246,8 @@ export function CorridorMap({
   // Pinned click selection stays locked while moving the cursor to the footer Source link
   const activeSignal = selectedSignal ?? hoveredSignal;
 
-  function clampPan(scale: number, x: number, y: number) {
-    if (scale <= 1) return { scale: 1, x: 0, y: 0 };
+  const clampPan = useCallback((scale: number, x: number, y: number): MapTransform => {
+    if (scale <= 1) return DEFAULT_MAP_TRANSFORM;
     const maxX = ((scale - 1) * WIDTH) / 2 + 40;
     const maxY = ((scale - 1) * HEIGHT) / 2 + 30;
     return {
@@ -226,17 +255,20 @@ export function CorridorMap({
       x: Math.max(-maxX, Math.min(maxX, x)),
       y: Math.max(-maxY, Math.min(maxY, y)),
     };
-  }
+  }, []);
 
-  function zoomBy(delta: number) {
-    setTransform((prev) => {
-      const nextScale = Math.max(
-        MIN_ZOOM,
-        Math.min(MAX_ZOOM, Number((prev.scale + delta).toFixed(2)))
-      );
-      return clampPan(nextScale, prev.x, prev.y);
-    });
-  }
+  const zoomBy = useCallback(
+    (delta: number) => {
+      setTransform((prev) => {
+        const nextScale = Math.max(
+          MIN_ZOOM,
+          Math.min(MAX_ZOOM, Number((prev.scale + delta).toFixed(2)))
+        );
+        return clampPan(nextScale, prev.x, prev.y);
+      });
+    },
+    [setTransform, clampPan]
+  );
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -248,7 +280,7 @@ export function CorridorMap({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [zoomBy]);
 
   function handlePointerDown(e: PointerEvent<SVGSVGElement>) {
     if (transform.scale <= 1) return;
@@ -300,30 +332,10 @@ export function CorridorMap({
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted tabular-nums">
             {arcs.length} LANES
           </span>
-          {liveWorldActive && liveSignals.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowHazards((v) => !v)}
-              aria-label="Toggle live hazard markers"
-              aria-pressed={showHazards}
-              title={showHazards ? 'Hide hazard rings on map' : 'Show hazard rings on map'}
-              className={`ui-btn inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] border tabular-nums cursor-pointer ${
-                showHazards
-                  ? 'bg-risk/12 border-risk/35 text-risk hover:bg-risk/20'
-                  : 'bg-well border-line text-muted hover:text-ink hover:bg-elevated'
-              }`}
-            >
-              {showHazards ? (
-                <Eye className="w-3 h-3 shrink-0" />
-              ) : (
-                <EyeOff className="w-3 h-3 shrink-0" />
-              )}
-              <span>
-                {showHazards
-                  ? `${liveSignals.length} LIVE HAZARDS`
-                  : `HAZARDS HIDDEN (${liveSignals.length})`}
-              </span>
-            </button>
+          {projectedSignals.length > 0 && (
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-risk/12 border border-risk/35 text-risk tabular-nums">
+              {projectedSignals.length} LIVE HAZARDS
+            </span>
           )}
         </div>
 
@@ -681,10 +693,13 @@ export function CorridorMap({
       </div>
 
       {/* Telemetry Readout Footer */}
-      <div className="px-4 py-2 bg-well flex flex-wrap items-center justify-between gap-2 text-[11px] min-h-[34px]">
-        {activeSignal ? (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
+      <div
+        data-map-telemetry-footer="true"
+        className="px-4 py-2 bg-well flex flex-wrap items-center justify-between gap-2 text-[11px] min-h-[34px] shrink-0"
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {activeSignal ? (
+            <>
               <span className="font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] bg-risk/12 text-risk border border-risk/35 shrink-0">
                 {activeSignal.source.replace('_', '-')}
               </span>
@@ -694,8 +709,28 @@ export function CorridorMap({
                 </span>
               )}
               <span className="text-ink font-medium truncate">{activeSignal.title}</span>
-            </div>
-            <div className="flex items-center gap-2.5 font-mono tabular-nums text-[10px] text-muted shrink-0">
+            </>
+          ) : activeArc ? (
+            <>
+              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">
+                {activeArc.shipment.shipment_id}
+              </span>
+              <span className="text-ink font-medium truncate">
+                {activeArc.shipment.supplier_name}
+              </span>
+              <span className="text-muted shrink-0">&rarr;</span>
+              <span className="text-muted truncate">
+                {activeArc.shipment.warehouse_name}
+              </span>
+            </>
+          ) : (
+            <span className="text-muted">Select a corridor to inspect object telemetry</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 font-mono tabular-nums text-[10px] text-muted shrink-0">
+          {activeSignal ? (
+            <>
               <span>SEV {Math.round(activeSignal.severity * 100)}%</span>
               {activeSignal.raw_metrics.wave_height_m !== undefined && (
                 <span>WAVE {activeSignal.raw_metrics.wave_height_m}m</span>
@@ -736,31 +771,44 @@ export function CorridorMap({
                   <X className="w-3 h-3" />
                 </button>
               )}
-            </div>
-          </>
-        ) : activeArc ? (
-          <>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">
-                {activeArc.shipment.shipment_id}
-              </span>
-              <span className="text-ink font-medium truncate">
-                {activeArc.shipment.supplier_name}
-              </span>
-              <span className="text-muted shrink-0">&rarr;</span>
-              <span className="text-muted truncate">
-                {activeArc.shipment.warehouse_name}
-              </span>
-            </div>
-            <div className="flex items-center gap-3 font-mono tabular-nums text-[10px] text-muted shrink-0">
+            </>
+          ) : activeArc ? (
+            <>
               <span className="uppercase">{activeArc.shipment.carrier_mode}</span>
               <span>PORT {activeArc.shipment.port_congestion_index.toFixed(2)}</span>
               <span>WX {activeArc.shipment.weather_risk_index.toFixed(2)}</span>
-            </div>
-          </>
-        ) : (
-          <span className="text-muted">Select a corridor to inspect object telemetry</span>
-        )}
+            </>
+          ) : null}
+
+          {liveWorldActive && liveSignals.length > 0 && (
+            <>
+              {(activeSignal || activeArc) && <span className="text-line">|</span>}
+              <button
+                type="button"
+                onClick={handleToggleHazards}
+                aria-label="Toggle live hazard markers"
+                aria-pressed={showHazards}
+                title={showHazards ? 'Hide hazard rings on map' : 'Show hazard rings on map'}
+                className={`ui-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border cursor-pointer ${
+                  showHazards
+                    ? 'bg-risk/12 border-risk/35 text-risk hover:bg-risk/20'
+                    : 'bg-panel border-line text-muted hover:text-ink hover:bg-elevated'
+                }`}
+              >
+                {showHazards ? (
+                  <Eye className="w-3 h-3 shrink-0" />
+                ) : (
+                  <EyeOff className="w-3 h-3 shrink-0" />
+                )}
+                <span>
+                  {showHazards
+                    ? `EVENTS ON (${liveSignals.length})`
+                    : `HAZARDS HIDDEN (${liveSignals.length})`}
+                </span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -32,10 +33,12 @@ import type {
 import { ResizeHandle } from '../layout/ResizeHandle';
 import { WAREHOUSE_COORDS } from '../../lib/geo';
 import {
+  DEFAULT_MAP_TRANSFORM,
   MAP_HEIGHT,
   MAP_WIDTH,
   STATIC_WORLD_GEO,
   haversineKm,
+  type MapTransform,
 } from '../../lib/worldMap';
 
 interface LiveEventsViewProps {
@@ -53,6 +56,10 @@ interface LiveEventsViewProps {
   onResetMapHeight?: () => void;
   onResizeInspectorPct?: (deltaPct: number) => void;
   onResetInspectorPct?: () => void;
+  mapTransform?: MapTransform;
+  onMapTransformChange?: (
+    next: MapTransform | ((prev: MapTransform) => MapTransform)
+  ) => void;
 }
 
 const SOURCE_LABELS: Record<SignalSource, string> = {
@@ -132,17 +139,24 @@ export function LiveEventsView({
   onResetMapHeight,
   onResizeInspectorPct,
   onResetInspectorPct,
+  mapTransform,
+  onMapTransformChange,
 }: LiveEventsViewProps) {
   const [sourceFilter, setSourceFilter] = useState<SignalSource | 'all'>('all');
   const [hazardFilter, setHazardFilter] = useState<HazardType | 'all'>('all');
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(initialSignalId);
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
+  const [internalTransform, setInternalTransform] = useState<MapTransform>(
+    DEFAULT_MAP_TRANSFORM
+  );
   const [dragging, setDragging] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const splitRef = useRef<HTMLDivElement | null>(null);
   const dragStart = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+
+  const transform = mapTransform ?? internalTransform;
+  const setTransform = onMapTransformChange ?? setInternalTransform;
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -247,8 +261,8 @@ export function LiveEventsView({
     [nearbyHubs]
   );
 
-  function clampPan(scale: number, x: number, y: number) {
-    if (scale <= 1) return { scale: 1, x: 0, y: 0 };
+  const clampPan = useCallback((scale: number, x: number, y: number): MapTransform => {
+    if (scale <= 1) return DEFAULT_MAP_TRANSFORM;
     const maxX = ((scale - 1) * MAP_WIDTH) / 2 + 40;
     const maxY = ((scale - 1) * MAP_HEIGHT) / 2 + 30;
     return {
@@ -256,17 +270,20 @@ export function LiveEventsView({
       x: Math.max(-maxX, Math.min(maxX, x)),
       y: Math.max(-maxY, Math.min(maxY, y)),
     };
-  }
+  }, []);
 
-  function zoomBy(delta: number) {
-    setTransform((prev) => {
-      const nextScale = Math.max(
-        MIN_ZOOM,
-        Math.min(MAX_ZOOM, Number((prev.scale + delta).toFixed(2)))
-      );
-      return clampPan(nextScale, prev.x, prev.y);
-    });
-  }
+  const zoomBy = useCallback(
+    (delta: number) => {
+      setTransform((prev) => {
+        const nextScale = Math.max(
+          MIN_ZOOM,
+          Math.min(MAX_ZOOM, Number((prev.scale + delta).toFixed(2)))
+        );
+        return clampPan(nextScale, prev.x, prev.y);
+      });
+    },
+    [setTransform, clampPan]
+  );
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -278,7 +295,7 @@ export function LiveEventsView({
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [zoomBy]);
 
   function handlePointerDown(e: PointerEvent<SVGSVGElement>) {
     if (transform.scale <= 1) return;
