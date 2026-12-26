@@ -1,0 +1,62 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [122.4, 24.6]
+      },
+      "properties": {
+        "eventtype": "TC",
+        "eventid": 1001124,
+        "name": "Tropical Cyclone Krathon (East China Sea Approach)",
+        "alertlevel": "Red",
+        "alertscore": 2.4,
+        "country": "Taiwan, China",
+        "fromdate": "2026-04-12T06:00:00Z",
+        "url": {
+          "report": "https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [4.35, 51.9]
+      },
+      "properties": {
+        "eventtype": "FL",
+        "eventid": 1102941,
+        "name": "North Sea & Rhine-Meuse Coastal Surge Alert",
+        "alertlevel": "Orange",
+        "alertscore": 1.6,
+        "country": "Netherlands",
+        "fromdate": "2026-04-12T08:00:00Z",
+        "url": {
+          "report": "https://www.gdacs.org/report.aspx?eventtype=FL&eventid=1102941"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [138.2, 36.1]
+      },
+      "properties": {
+        "eventtype": "EQ",
+        "eventid": 1455001,
+        "name": "Minor Inland Tremor (Green Alert — Filtered)",
+        "alertlevel": "Green",
+        "alertscore": 0.4,
+        "country": "Japan",
+        "fromdate": "2026-04-12T04:00:00Z",
+        "url": {
+          "report": "https://www.gdacs.org/report.aspx?eventtype=EQ&eventid=1455001"
+        }
+      }
+    }
+  ]
+}

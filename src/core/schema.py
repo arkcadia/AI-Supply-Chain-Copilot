@@ -168,6 +168,57 @@ reroute_proposals_table = Table(
     CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_prop_status"),
 )
 
+live_world_signals_table = Table(
+    "live_world_signals",
+    metadata,
+    Column("signal_id", String, primary_key=True),
+    Column("source", String, nullable=False),
+    Column("hazard_type", String, nullable=False),
+    Column("title", String, nullable=False),
+    Column("severity", Float, nullable=False),
+    Column("lat", Float, nullable=False),
+    Column("lon", Float, nullable=False),
+    Column("blast_radius_km", Float, nullable=False),
+    Column("affected_chokepoint_id", String, nullable=True),
+    Column("observed_at", String, nullable=False),
+    Column("expires_at", String, nullable=False),
+    Column("source_url", Text, nullable=False),
+    Column("raw_metrics", Text, nullable=False, default="{}"),
+    CheckConstraint(
+        "source IN ('gdacs', 'open_meteo', 'gdelt', 'portwatch')",
+        name="ck_live_sig_source",
+    ),
+    CheckConstraint(
+        "hazard_type IN ('cyclone', 'flood', 'earthquake', 'marine_storm', "
+        "'port_strike', 'chokepoint_drop')",
+        name="ck_live_sig_hazard",
+    ),
+    CheckConstraint("severity >= 0.0 AND severity <= 1.0", name="ck_live_sig_sev"),
+    CheckConstraint("lat >= -90.0 AND lat <= 90.0", name="ck_live_sig_lat"),
+    CheckConstraint("lon >= -180.0 AND lon <= 180.0", name="ck_live_sig_lon"),
+    CheckConstraint(
+        "blast_radius_km > 0.0 AND blast_radius_km <= 2500.0",
+        name="ck_live_sig_radius",
+    ),
+)
+
+signal_ingestion_runs_table = Table(
+    "signal_ingestion_runs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("source", String, nullable=False),
+    Column("last_success_at", String, nullable=True),
+    Column("last_attempt_at", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("records_ingested", Integer, nullable=False, default=0),
+    Column("error_message", Text, nullable=True),
+    CheckConstraint(
+        "source IN ('gdacs', 'open_meteo', 'gdelt', 'portwatch')",
+        name="ck_sig_run_source",
+    ),
+    CheckConstraint("status IN ('ok', 'degraded', 'error')", name="ck_sig_run_status"),
+)
+
 
 def init_schema(engine: Engine) -> None:
     """Create pgvector extension (on Postgres) and ensure all schema tables exist."""
