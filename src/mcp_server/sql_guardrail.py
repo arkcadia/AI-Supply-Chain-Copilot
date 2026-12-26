@@ -168,4 +168,9 @@ def validate_and_sanitize_sql(
         if parsed_limit > max_limit:
             stmt = stmt.limit(max_limit)
 
+    # Avoid injecting noisy dialect-default NULLS FIRST on ORDER BY DESC when unrequested
+    if "nulls" not in stripped.lower():
+        for ordered in stmt.find_all(exp.Ordered):
+            ordered.set("nulls_first", None)
+
     return stmt.sql(dialect=output_dialect)
