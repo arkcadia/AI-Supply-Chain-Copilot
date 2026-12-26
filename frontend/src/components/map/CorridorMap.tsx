@@ -2,9 +2,13 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'r
 import { geoGraticule, geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
-import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { ExternalLink, LocateFixed, Minus, Plus } from 'lucide-react';
 import worldData from 'world-atlas/countries-110m.json';
-import type { ShipmentSummary, WarehouseSummary } from '../../api/types';
+import type {
+  LiveWorldSignal,
+  ShipmentSummary,
+  WarehouseSummary,
+} from '../../api/types';
 import {
   WAREHOUSE_COORDS,
   resolveOriginCoords,
@@ -19,6 +23,8 @@ interface CorridorMapProps {
   onSelectShipment: (shipmentId: string) => void;
   selectedWarehouseId?: string | null;
   onSelectWarehouse?: (warehouseId: string | null) => void;
+  liveSignals?: LiveWorldSignal[];
+  liveWorldActive?: boolean;
 }
 
 interface CorridorArc {
@@ -106,8 +112,11 @@ export function CorridorMap({
   onSelectShipment,
   selectedWarehouseId = null,
   onSelectWarehouse,
+  liveSignals = [],
+  liveWorldActive = false,
 }: CorridorMapProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +178,24 @@ export function CorridorMap({
     arcs.find((a) => a.shipment.shipment_id === selectedShipmentId) ??
     null;
 
+  const projectedSignals = useMemo(() => {
+    if (!liveWorldActive || liveSignals.length === 0) return [];
+    return liveSignals
+      .map((sig) => {
+        const pt = STATIC_GEO.projection([sig.lon, sig.lat]);
+        if (!pt) return null;
+        return { signal: sig, pt: [pt[0], pt[1]] as [number, number] };
+      })
+      .filter(
+        (item): item is { signal: LiveWorldSignal; pt: [number, number] } =>
+          item !== null
+      );
+  }, [liveWorldActive, liveSignals]);
+
+  const hoveredSignal =
+    projectedSignals.find((s) => s.signal.signal_id === hoveredSignalId)?.signal ??
+    null;
+
   function clampPan(scale: number, x: number, y: number) {
     if (scale <= 1) return { scale: 1, x: 0, y: 0 };
     const maxX = ((scale - 1) * WIDTH) / 2 + 40;
@@ -204,7 +231,12 @@ export function CorridorMap({
 
   function handlePointerDown(e: PointerEvent<SVGSVGElement>) {
     if (transform.scale <= 1) return;
-    if ((e.target as Element)?.closest('[data-corridor-hit="true"], [data-hub-hit="true"]')) return;
+    if (
+      (e.target as Element)?.closest(
+        '[data-corridor-hit="true"], [data-hub-hit="true"], [data-signal-hit="true"]'
+      )
+    )
+      return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     dragStart.current = { x: e.clientX, y: e.clientY, tx: transform.x, ty: transform.y };
@@ -238,6 +270,11 @@ export function CorridorMap({
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted tabular-nums">
             {arcs.length} LANES
           </span>
+          {projectedSignals.length > 0 && (
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-risk/12 border border-risk/35 text-risk tabular-nums">
+              {projectedSignals.length} LIVE HAZARDS
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-3.5 text-[11px] text-muted">
@@ -323,6 +360,58 @@ export function CorridorMap({
             }}
           >
             <WorldBaseLayer />
+
+            {/* Active Live World Hazard Rings (GDACS / Open-Meteo / GDELT / IMF PortWatch) */}
+            {projectedSignals.length > 0 && (
+              <g data-live-signals-layer="true">
+                {projectedSignals.map(({ signal, pt }) => {
+                  const isSevere = signal.severity >= 0.75;
+                  const strokeCol = isSevere ? 'var(--status-risk)' : 'var(--status-warn)';
+                  const ringRadius =
+                    Math.max(11, Math.min(34, signal.blast_radius_km / 24)) * invScale;
+                  const isSignalHovered = hoveredSignalId === signal.signal_id;
+                  const metricHint =
+                    signal.raw_metrics.wave_height_m !== undefined
+                      ? `waves ${signal.raw_metrics.wave_height_m}m · gusts ${signal.raw_metrics.wind_gust_kmh ?? '—'} km/h`
+                      : signal.raw_metrics.transit_drop_pct !== undefined
+                        ? `-${signal.raw_metrics.transit_drop_pct}% 7d transits`
+                        : signal.raw_metrics.alert_level !== undefined
+                          ? `GDACS ${signal.raw_metrics.alert_level}`
+                          : signal.hazard_type.replace('_', ' ');
+
+                  return (
+                    <g
+                      key={signal.signal_id}
+                      data-signal-hit="true"
+                      data-signal-source={signal.source}
+                      transform={`translate(${pt[0]}, ${pt[1]})`}
+                      onMouseEnter={() => setHoveredSignalId(signal.signal_id)}
+                      onMouseLeave={() => setHoveredSignalId(null)}
+                      className="cursor-pointer"
+                    >
+                      <title>
+                        [{signal.source.toUpperCase()}] {signal.title} ({metricHint} · severity{' '}
+                        {Math.round(signal.severity * 100)}%)
+                      </title>
+                      <circle
+                        r={ringRadius}
+                        fill={strokeCol}
+                        fillOpacity={isSignalHovered ? 0.2 : 0.09}
+                        stroke={strokeCol}
+                        strokeWidth={(isSignalHovered ? 1.5 : 1.0) * invScale}
+                        strokeDasharray={`${3 * invScale} ${2.5 * invScale}`}
+                      />
+                      <circle
+                        r={(isSignalHovered ? 5.2 : 4.0) * invScale}
+                        fill={strokeCol}
+                        stroke="var(--map-ocean)"
+                        strokeWidth={1.3 * invScale}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
 
             {/* Active Freight Corridors */}
             <g>
@@ -476,7 +565,37 @@ export function CorridorMap({
 
       {/* Telemetry Readout Footer */}
       <div className="px-4 py-2 bg-well flex flex-wrap items-center justify-between gap-2 text-[11px] min-h-[34px]">
-        {activeArc ? (
+        {hoveredSignal ? (
+          <>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] bg-risk/12 text-risk border border-risk/35 shrink-0">
+                {hoveredSignal.source}
+              </span>
+              <span className="text-ink font-medium truncate">{hoveredSignal.title}</span>
+            </div>
+            <div className="flex items-center gap-3 font-mono tabular-nums text-[10px] text-muted shrink-0">
+              <span>SEV {Math.round(hoveredSignal.severity * 100)}%</span>
+              {hoveredSignal.raw_metrics.wave_height_m !== undefined && (
+                <span>WAVE {hoveredSignal.raw_metrics.wave_height_m}m</span>
+              )}
+              {hoveredSignal.raw_metrics.wind_gust_kmh !== undefined && (
+                <span>GUST {hoveredSignal.raw_metrics.wind_gust_kmh}km/h</span>
+              )}
+              {hoveredSignal.raw_metrics.transit_drop_pct !== undefined && (
+                <span>DROP -{hoveredSignal.raw_metrics.transit_drop_pct}%</span>
+              )}
+              <a
+                href={hoveredSignal.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-brand-text hover:underline"
+              >
+                Source
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </div>
+          </>
+        ) : activeArc ? (
           <>
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">

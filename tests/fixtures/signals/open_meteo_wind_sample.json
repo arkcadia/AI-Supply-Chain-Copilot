@@ -1,0 +1,13 @@
+{
+  "latitude": 52.05,
+  "longitude": 3.85,
+  "timezone": "GMT",
+  "daily_units": {
+    "time": "iso8601",
+    "wind_gusts_10m_max": "km/h"
+  },
+  "daily": {
+    "time": ["2026-04-12", "2026-04-13", "2026-04-14"],
+    "wind_gusts_10m_max": [78.4, 64.2, 41.0]
+  }
+}

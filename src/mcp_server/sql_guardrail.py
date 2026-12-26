@@ -22,6 +22,8 @@ ALLOWED_TABLES: frozenset[str] = frozenset(
         "warehouses",
         "shipments",
         "document_chunks",
+        "live_world_signals",
+        "signal_ingestion_runs",
     }
 )
 

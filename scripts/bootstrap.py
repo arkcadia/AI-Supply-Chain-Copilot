@@ -25,9 +25,15 @@ from data.generator import (
 from src.core.config import get_settings
 from src.core.db import get_engine
 from src.core.logging import configure_logging, get_logger
-from src.core.schema import document_chunks_table, init_schema, shipments_table
+from src.core.schema import (
+    document_chunks_table,
+    init_schema,
+    live_world_signals_table,
+    shipments_table,
+)
 from src.ml.train import MODEL_FILENAME, load_dataset_from_db, train_delay_model
 from src.rag.ingest import ingest_documents
+from src.signals.fixtures import seed_cached_signals
 
 logger = get_logger(__name__)
 
@@ -110,12 +116,24 @@ def bootstrap_environment(
     else:
         logger.info("Model artifact already present at %s — skipping training.", model_path)
 
+    # 4. Cached Live World signals snapshot (offline-safe; shows CACHED until worker runs)
+    signal_count = _table_count(target_engine, live_world_signals_table)
+    if force or signal_count == 0:
+        signal_count = seed_cached_signals(target_engine, status="degraded")
+        logger.info("Seeded %d cached Live World signals snapshot.", signal_count)
+    else:
+        logger.info(
+            "Live World signals already present (%d active rows) — skipping seed.",
+            signal_count,
+        )
+
     return {
         "seeded": seeded,
         "ingested": ingested,
         "trained": trained,
         "shipments": shipment_count,
         "document_chunks": chunk_count,
+        "live_signals": signal_count,
         "model_path": str(model_path),
     }
 

@@ -1,0 +1,22 @@
+{
+  "articles": [
+    {
+      "url": "https://untrusted-clickbait-blog.example/ports-chaos",
+      "title": "Unverified rumor about container delays",
+      "seendate": "20260412T101500Z",
+      "domain": "untrusted-clickbait-blog.example"
+    },
+    {
+      "url": "https://www.reuters.com/world/us/port-los-angeles-terminal-slowdown-container-dwell-2026-04-12/",
+      "title": "Port of Los Angeles terminal labor slowdown pushes container dwell times higher",
+      "seendate": "20260412T094500Z",
+      "domain": "reuters.com"
+    },
+    {
+      "url": "https://theloadstar.com/san-pedro-bay-congestion-queues-rise-amid-labor-dispute/",
+      "title": "San Pedro Bay berth congestion queues climb amid labor dispute",
+      "seendate": "20260412T091000Z",
+      "domain": "theloadstar.com"
+    }
+  ]
+}

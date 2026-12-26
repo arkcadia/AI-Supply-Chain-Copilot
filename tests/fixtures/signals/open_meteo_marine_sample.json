@@ -1,0 +1,15 @@
+{
+  "latitude": 52.05,
+  "longitude": 3.85,
+  "timezone": "GMT",
+  "daily_units": {
+    "time": "iso8601",
+    "wave_height_max": "m",
+    "swell_wave_height_max": "m"
+  },
+  "daily": {
+    "time": ["2026-04-12", "2026-04-13", "2026-04-14"],
+    "wave_height_max": [4.6, 3.9, 2.1],
+    "swell_wave_height_max": [3.2, 2.7, 1.4]
+  }
+}

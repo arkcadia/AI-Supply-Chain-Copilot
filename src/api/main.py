@@ -12,6 +12,7 @@ from src.api.routes.disruptions import router as disruptions_router
 from src.api.routes.optimize import router as optimize_router
 from src.api.routes.predict import router as predict_router
 from src.api.routes.proposals import router as proposals_router
+from src.api.routes.signals import router as signals_router
 from src.api.routes.simulate import router as simulate_router
 from src.api.schemas import HealthResponse
 from src.core.config import Settings, get_settings
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(proposals_router)
     app.include_router(disruptions_router)
     app.include_router(optimize_router)
+    app.include_router(signals_router)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health(check_db: bool = False) -> HealthResponse:

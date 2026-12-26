@@ -83,6 +83,10 @@ def _summarize_tool_payload(tool_name: str, parsed: dict[str, Any] | None, raw_s
         return f"cost_delta={cost_delta}, prob_delta={prob_delta}, approval={approval}."
     if tool_name == "optimize_reroute_portfolio":
         return str(parsed.get("summary", raw_str))[:180]
+    if tool_name == "get_live_world_signals":
+        cnt = parsed.get("active_count", len(parsed.get("signals", [])))
+        freshness = parsed.get("overall_freshness", "UNKNOWN")
+        return f"Loaded {cnt} active Live World signal(s) (status: {freshness})."
     if tool_name == "stage_reroute_proposal":
         pid = parsed.get("proposal_id", "unknown")
         sid = parsed.get("shipment_id", "unknown")

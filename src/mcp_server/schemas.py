@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from src.ml.predict import ShapContribution
 from src.rag.retriever import RetrievedChunk
+from src.signals.schemas import SignalSource
 
 
 class SQLQueryInput(BaseModel):
@@ -111,3 +112,18 @@ class SimulationResult(BaseModel):
         "not_recommended",
     ] = Field(description="Policy approval tier from sop_expedite_mode_switching.md.")
     recommendation: str = Field(description="Actionable summary for supply chain operations.")
+
+
+class LiveSignalsQueryInput(BaseModel):
+    """Input schema for get_live_world_signals."""
+
+    source: SignalSource | None = Field(
+        default=None,
+        description="Optional source filter ('gdacs', 'open_meteo', 'gdelt', 'portwatch').",
+    )
+    limit: int = Field(
+        default=25,
+        ge=1,
+        le=100,
+        description="Maximum number of active real-world signals to return.",
+    )

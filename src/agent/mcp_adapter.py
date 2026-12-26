@@ -13,17 +13,24 @@ from src.core.config import Settings, get_settings
 from src.core.logging import get_logger
 from src.mcp_server.optimizer import OptimizePortfolioInput, optimize_reroute_portfolio
 from src.mcp_server.schema_linker import format_linked_schema_prompt
-from src.mcp_server.schemas import DocSearchInput, SimulateScenarioInput, SQLQueryInput
+from src.mcp_server.schemas import (
+    DocSearchInput,
+    LiveSignalsQueryInput,
+    SimulateScenarioInput,
+    SQLQueryInput,
+)
 from src.mcp_server.sql_guardrail import SQLGuardrailError
 from src.mcp_server.tools import (
     execute_delay_prediction,
     execute_doc_search,
+    execute_live_world_signals,
     execute_readonly_sql,
     execute_scenario_simulation,
 )
 from src.ml.features import ShipmentFeatures
 from src.ml.predict import DelayPredictor
 from src.rag.embeddings import EmbeddingProvider
+from src.signals.schemas import SignalSource
 
 logger = get_logger(__name__)
 
@@ -196,13 +203,22 @@ def build_local_tools(
         )
         return json.dumps(res.model_dump())
 
+    def _get_live_signals(
+        source: SignalSource | None = None,
+        limit: int = 25,
+    ) -> str:
+        payload = LiveSignalsQueryInput(source=source, limit=limit)
+        res = execute_live_world_signals(payload, engine=readonly_engine)
+        return json.dumps(res.model_dump(mode="json"))
+
     return [
         StructuredTool.from_function(
             func=_query_sql,
             name="query_supply_chain_sql",
             description=(
                 "Execute a read-only PostgreSQL SELECT query against suppliers, carriers, "
-                "warehouses, shipments, or document_chunks. Auto-enforces LIMIT 50."
+                "warehouses, shipments, live_world_signals, or document_chunks. "
+                "Auto-enforces LIMIT 50."
             ),
             args_schema=SQLQueryInput,
         ),
@@ -240,6 +256,15 @@ def build_local_tools(
                 "critical shipments under budget, carrier capacity, and hub overflow limits."
             ),
             args_schema=OptimizePortfolioInput,
+        ),
+        StructuredTool.from_function(
+            func=_get_live_signals,
+            name="get_live_world_signals",
+            description=(
+                "Retrieve active real-world disruption signals from GDACS, Open-Meteo Marine, "
+                "GDELT port-strike feeds, and IMF PortWatch maritime chokepoints."
+            ),
+            args_schema=LiveSignalsQueryInput,
         ),
     ]
 

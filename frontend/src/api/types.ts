@@ -48,6 +48,64 @@ export interface ShipmentSummary {
   warehouse_name: string;
   warehouse_region?: string;
   warehouse_capacity_utilization_pct: number;
+  live_signal_provenance?: SignalProvenance[];
+}
+
+export type SignalSource = 'gdacs' | 'open_meteo' | 'gdelt' | 'portwatch';
+export type HazardType =
+  | 'cyclone'
+  | 'flood'
+  | 'earthquake'
+  | 'marine_storm'
+  | 'port_strike'
+  | 'chokepoint_drop';
+export type FreshnessState = 'FRESH' | 'STALE' | 'CACHED' | 'EMPTY';
+
+export interface LiveWorldSignal {
+  signal_id: string;
+  source: SignalSource;
+  hazard_type: HazardType;
+  title: string;
+  severity: number;
+  lat: number;
+  lon: number;
+  blast_radius_km: number;
+  affected_chokepoint_id: string | null;
+  observed_at: string;
+  expires_at: string;
+  source_url: string;
+  raw_metrics: Record<string, number | string>;
+}
+
+export interface SignalProvenance {
+  signal_id: string;
+  source: SignalSource;
+  hazard_type: HazardType;
+  title: string;
+  severity: number;
+  source_url: string;
+  feature_target: 'weather_risk_index' | 'port_congestion_index' | 'warehouse_capacity_utilization_pct';
+  delta: number;
+  distance_km: number | null;
+}
+
+export interface SourceFreshness {
+  source: SignalSource;
+  freshness: FreshnessState;
+  last_status: 'ok' | 'error' | 'degraded' | 'never';
+  last_success_at: string | null;
+  last_attempt_at: string | null;
+  records_ingested: number;
+  active_signals: number;
+  error_message: string | null;
+}
+
+export interface LiveSignalsSnapshot {
+  overall_freshness: FreshnessState;
+  active_count: number;
+  as_of_utc: string;
+  signals: LiveWorldSignal[];
+  sources: SourceFreshness[];
 }
 
 export interface Carrier {
@@ -207,9 +265,12 @@ export interface DisruptionPreset {
 }
 
 export interface DisruptionState {
+  mode?: 'baseline' | 'preset' | 'live_world';
   active_preset_id: string | null;
   active_preset: DisruptionPreset | null;
   activated_at_utc: string | null;
+  live_signal_count?: number;
+  live_freshness?: FreshnessState | string;
   presets: DisruptionPreset[];
 }
 

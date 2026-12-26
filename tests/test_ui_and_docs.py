@@ -99,7 +99,8 @@ def test_ui_api_client_contracts() -> None:
 def test_src_internal_layer_boundaries() -> None:
     """Enforce internal src/ layering rules to prevent circular or inverted dependencies."""
     layer_forbidden: dict[str, tuple[str, ...]] = {
-        "src/core": ("src.ml", "src.rag", "src.mcp_server", "src.agent", "src.api"),
+        "src/core": ("src.ml", "src.rag", "src.signals", "src.mcp_server", "src.agent", "src.api"),
+        "src/signals": ("src.ml", "src.rag", "src.mcp_server", "src.agent", "src.api"),
         "src/ml": ("src.rag", "src.mcp_server", "src.agent", "src.api"),
         "src/rag": ("src.ml", "src.mcp_server", "src.agent", "src.api"),
         "src/mcp_server": ("src.agent", "src.api"),

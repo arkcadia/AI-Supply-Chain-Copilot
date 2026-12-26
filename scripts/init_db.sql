@@ -107,6 +107,51 @@ CREATE TABLE IF NOT EXISTS reroute_proposals (
 CREATE INDEX IF NOT EXISTS idx_reroute_proposals_status ON reroute_proposals(status);
 CREATE INDEX IF NOT EXISTS idx_reroute_proposals_shipment ON reroute_proposals(shipment_id);
 
+-- 7. Live World Mode Global Signals (GDACS, Open-Meteo, GDELT, IMF PortWatch)
+CREATE TABLE IF NOT EXISTS live_world_signals (
+    signal_id TEXT PRIMARY KEY,
+    source TEXT NOT NULL CHECK (source IN ('gdacs', 'open_meteo', 'gdelt', 'portwatch')),
+    hazard_type TEXT NOT NULL CHECK (
+        hazard_type IN (
+            'cyclone',
+            'flood',
+            'earthquake',
+            'marine_storm',
+            'port_strike',
+            'chokepoint_drop'
+        )
+    ),
+    title TEXT NOT NULL,
+    severity DOUBLE PRECISION NOT NULL CHECK (severity >= 0.0 AND severity <= 1.0),
+    lat DOUBLE PRECISION NOT NULL CHECK (lat >= -90.0 AND lat <= 90.0),
+    lon DOUBLE PRECISION NOT NULL CHECK (lon >= -180.0 AND lon <= 180.0),
+    blast_radius_km DOUBLE PRECISION NOT NULL CHECK (
+        blast_radius_km > 0.0 AND blast_radius_km <= 2500.0
+    ),
+    affected_chokepoint_id TEXT,
+    observed_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    raw_metrics TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_signals_source ON live_world_signals(source);
+CREATE INDEX IF NOT EXISTS idx_live_signals_expires ON live_world_signals(expires_at);
+CREATE INDEX IF NOT EXISTS idx_live_signals_chokepoint ON live_world_signals(affected_chokepoint_id);
+
+-- 8. Signal Ingestion Run Watermarks (Freshness & Graceful Degradation Telemetry)
+CREATE TABLE IF NOT EXISTS signal_ingestion_runs (
+    id SERIAL PRIMARY KEY,
+    source TEXT NOT NULL CHECK (source IN ('gdacs', 'open_meteo', 'gdelt', 'portwatch')),
+    last_success_at TEXT,
+    last_attempt_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'degraded', 'error')),
+    records_ingested INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_signal_runs_source ON signal_ingestion_runs(source);
+
 -- =============================================================================
 -- Dedicated Read-Only SQL Role (Layer 2 Guardrail for Text-to-SQL MCP Tool)
 -- =============================================================================

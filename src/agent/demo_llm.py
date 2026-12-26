@@ -74,6 +74,33 @@ def _plan_tool_calls(prompt: str) -> list[dict[str, Any]]:
             )
         return calls
 
+    # 2b. Live World Mode real-world disruption signals
+    if any(
+        kw in lower
+        for kw in (
+            "live world",
+            "live signal",
+            "real-world signal",
+            "gdacs",
+            "portwatch",
+            "gdelt",
+            "open-meteo",
+            "chokepoint",
+            "bab el-mandeb",
+            "suez",
+            "marine storm",
+            "active storm",
+            "active cyclone",
+        )
+    ):
+        return [
+            {
+                "id": "demo_live_signals",
+                "name": "get_live_world_signals",
+                "args": {"limit": 10},
+            }
+        ]
+
     # 3. Policy / SLA / playbook questions
     if any(
         kw in lower
@@ -206,6 +233,26 @@ def _format_tool_answer(tool_msgs: list[ToolMessage]) -> str:
                 f"({sign_prob}{prob_delta:.1f} pp), cost delta {sign_cost}{abs(cost_delta):,.2f}\n"
                 f"- Approval tier: {parsed.get('approval_level')} — {parsed.get('recommendation')}"
             )
+
+        elif name == "get_live_world_signals":
+            sigs = parsed.get("signals") or []
+            freshness = parsed.get("overall_freshness", "CACHED")
+            if not sigs:
+                sections.append(
+                    f"Live World telemetry checked (status: {freshness}) — 0 active hazard signals."
+                )
+            else:
+                lines = [
+                    f"Active Live World global signals ({len(sigs)} active · status: {freshness}):"
+                ]
+                for idx, sig in enumerate(sigs[:5], start=1):
+                    src = str(sig.get("source", "")).upper()
+                    sev = round(float(sig.get("severity", 0.0)) * 100)
+                    lines.append(
+                        f"{idx}. [{src}] {sig.get('title')} "
+                        f"(severity {sev}%, source: {sig.get('source_url')})"
+                    )
+                sections.append("\n".join(lines))
 
         elif name == "search_supply_chain_docs":
             hits = parsed.get("hits") or []

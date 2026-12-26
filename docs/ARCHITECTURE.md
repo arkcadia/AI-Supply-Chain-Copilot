@@ -11,7 +11,7 @@ Both frontends — the primary **React 19 Operations Control Tower** (`frontend/
 - **Why:** Centralizing Pydantic validation, CORS, rate limiting, ML inference, and database access behind FastAPI keeps business logic testable and prevents UI layers from leaking DB sessions or model artifacts.
 - **Automated AST Enforcement (`tests/test_ui_and_docs.py`):**
   - Verifies no file under `ui/*.py` imports `sqlalchemy`, `xgboost`, `shap`, `mlflow`, `langgraph`, `langchain`, `sentence_transformers`, `sqlglot`, `src.*`, or `data.*`.
-  - Verifies internal `src/` layering: `src/core` never imports higher layers; `src/ml` and `src/rag` never import `mcp_server`, `agent`, or `api`; `src/mcp_server` never imports `agent` or `api`; `src/agent` never imports `api`.
+  - Verifies internal `src/` layering: `src/core` never imports higher layers; `src/signals` imports only `src/core`; `src/ml` and `src/rag` never import `mcp_server`, `agent`, or `api`; `src/mcp_server` never imports `agent` or `api`; `src/agent` never imports `api`.
 
 ```mermaid
 flowchart LR
@@ -23,31 +23,37 @@ flowchart LR
     subgraph Gateway["FastAPI Gateway (:8000 / Render Free)"]
         RL["Sliding-Window Rate Limiter\n(429 + Retry-After on writes)"]
         Predict["XGBoost + TreeSHAP\n+ Live PSI Drift (/model/health)"]
-        Overlay["In-Memory Disruption Overlay\n(4 shock presets)"]
+        Overlay["Non-Destructive Overlay Engine\n(Live World Mode + 4 shock presets)"]
         Ledger["Approval Ledger\n(atomic WHERE status='pending')"]
         Agent["LangGraph StateGraph + interrupt()\n(Ollama qwen2.5:7b / OpenAI / Demo Router)"]
     end
 
+    subgraph Ingestion["Decoupled Ingestion (3h GitHub Actions)"]
+        Worker["scripts/ingest_live_signals.py\nGDACS | Open-Meteo | GDELT | IMF PortWatch"]
+    end
+
     subgraph MCP["FastMCP Trust Boundary (:8001 SSE / in-process — ZERO RW DB creds)"]
-        SQLGuard["Layer 1: sqlglot AST Guardrail\n(SELECT-only, allowlist, LIMIT<=500)"]
-        Tools["5 Typed Tools\nquery_sql | search_docs | predict | simulate | optimize_portfolio"]
+        SQLGuard["Layer 1: sqlglot AST Guardrail\n(SELECT-only, 7-table allowlist, LIMIT<=500)"]
+        Tools["6 Typed Tools\nquery_sql | search_docs | predict | simulate | optimize_portfolio | live_signals"]
     end
 
     subgraph Data["Data & Tracking Layer"]
-        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user (SELECT-only, read_only=on, 5s timeout)\nRelational tables + Hybrid RAG\n(pgvector HNSW + tsvector GIN -> RRF k=60)")]
-        RW[("PostgreSQL RW / SQLite local\nreroute_proposals + ingestion writes")]
+        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user (SELECT-only, read_only=on, 5s timeout)\nRelational + live_world_signals + Hybrid RAG\n(pgvector HNSW + tsvector GIN -> RRF k=60)")]
+        RW[("PostgreSQL RW / SQLite local\nreroute_proposals + signal/doc ingestion writes")]
         MLflow["MLflow Tracking (:5000)"]
     end
 
     React --> Gateway
     Streamlit --> Gateway
+    Worker --> RW
     RL --> Ledger
     RL --> Overlay
+    Overlay -->|"GET /signals/live (RO)"| RO
     Ledger --> RW
     Predict --> MLflow
     Agent --> Tools
     Tools --> SQLGuard --> RO
-    Tools -->|"search_docs / simulate / optimize (RO)"| RO
+    Tools -->|"search_docs / simulate / optimize / live_signals (RO)"| RO
     Tools --> Predict
 ```
 
@@ -59,7 +65,7 @@ Allowing an LLM to query an operational database requires layered enforcement so
 
 1. **Layer 1 — AST Guardrail (`src/mcp_server/sql_guardrail.py`):**
    - Parses every query with `sqlglot` (`read="postgres"`) instead of brittle regexes.
-   - Rejects multi-statement queries, non-`SELECT` top-level statements, nested write/DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), unsafe functions (`pg_sleep`, `dblink`, `pg_read_file`), and any table outside the domain allowlist (`suppliers`, `carriers`, `warehouses`, `shipments`, `document_chunks`).
+   - Rejects multi-statement queries, non-`SELECT` top-level statements, nested write/DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), unsafe functions (`pg_sleep`, `dblink`, `pg_read_file`), and any table outside the domain allowlist (`suppliers`, `carriers`, `warehouses`, `shipments`, `document_chunks`, `live_world_signals`, `signal_ingestion_runs`).
    - Injects a default `LIMIT 50` when omitted and caps explicit limits at `500`.
 2. **Layer 2 — Database Role & Container Isolation (`scripts/init_db.sql`, `src/core/db.py`, `docker-compose.yml`):**
    - All read-only MCP database operations (`query_supply_chain_sql`, `search_supply_chain_docs`, `simulate_scenario`, `optimize_reroute_portfolio`) execute exclusively over `get_readonly_engine()`, bound to PostgreSQL's `readonly_user` role (`SELECT`-only grants across all public tables including `document_chunks`, `default_transaction_read_only = on`, `statement_timeout = '5000ms'`).
@@ -105,16 +111,32 @@ When an operator clicks **Stage Reroute** in the Entity Inspector (or triggers a
 
 ---
 
-## 5. Offline Geospatial Corridor Map (`frontend/src/components/map/CorridorMap.tsx`)
+## 5. Live World Mode — Real-World Global Signals (`src/signals/`, `.github/workflows/ingest-signals.yml`)
+
+Instead of relying solely on static synthetic disruption presets, **Live World Mode** ingests four free, keyless external feeds on a decoupled 3-hour GitHub Actions schedule (`scripts/ingest_live_signals.py`):
+
+| Upstream Feed | Signal Normalized | Key Engineering Safeguard | ML Feature Delta |
+| :--- | :--- | :--- | :--- |
+| **GDACS (UN / EU)** | Orange (`0.65`) & Red (`0.95`) cyclones, floods, earthquakes, tsunamis | Filters Green alerts; stores GDACS attribution + clickable report URL | Boosts `weather_risk_index` & `port_congestion_index` by Haversine decay $w = \max(0, 1 - d / R)$ |
+| **Open-Meteo Marine + Forecast** | Wave height (`> 3.0 m`) & wind gusts (`> 55 km/h`) over next 48h | Queries dedicated offshore `anchorage_lat`/`anchorage_lon` for all 6 hubs (inland port coords return `null` on marine API) | Boosts `weather_risk_index` proportionally (capped at `1.0`) |
+| **GDELT 2.0 DOC API** | Port strike / terminal slowdown clusters near hub ports | Enforces HTTP-200 HTML error rejection, trusted maritime/news domain allowlist, and `timelinevol` `z > 2.5σ` spike gate | Boosts `port_congestion_index` & `warehouse_capacity_utilization_pct` |
+| **IMF PortWatch** | 7-day rolling transit drop `> 15%` vs. 90-day baseline across Suez, Panama, Bab el-Mandeb, Malacca, Hormuz | Weekly cadence watermark (`9d` freshness threshold); sea-freight corridor mapping only | Boosts `port_congestion_index` on ocean shipments traversing the affected chokepoint |
+
+- **Zero Upstream Calls in FastAPI:** `GET /api/v1/signals/live` and `POST /api/v1/disruptions/apply` (`preset_id="live_world"`) query only cached rows in `live_world_signals` / `signal_ingestion_runs` via `readonly_user` (`< 10 ms`, 512 MB Render Free safe).
+- **End-to-End Provenance & Offline CI:** `LiveWorldOverlay` attaches sorted `live_signal_provenance` links to every impacted shipment so the Entity Inspector renders clickable external URLs right below TreeSHAP bars. `scripts/bootstrap.py` seeds recorded offline snapshots (`tests/fixtures/signals/`) marked `CACHED` (`status="degraded"`) so `make dev`, `Dockerfile.demo`, `pytest`, and Playwright E2E remain 100% deterministic offline.
+
+---
+
+## 6. Offline Geospatial Corridor Map (`frontend/src/components/map/CorridorMap.tsx`)
 
 Instead of requiring third-party map tiles or API keys, the Control Tower renders a self-contained SVG map using `d3-geo` (`NaturalEarth1` projection + `30°` graticule) and `world-atlas` TopoJSON:
 - Country paths and graticule geometry are projected once at module load (`STATIC_GEO`) and memoized (`WorldBaseLayer`).
-- Stroke widths, hit targets, marker radii, and label offsets scale inversely (`1 / transform.scale`) up to `3.6x` zoom.
+- Stroke widths, hit targets, marker radii, Live World hazard blast rings, and label offsets scale inversely (`1 / transform.scale`) up to `3.6x` zoom.
 - Clicking any warehouse hub node cross-filters both visible corridor arcs and the TanStack exception queue.
 
 ---
 
-## 6. Complete API & FastMCP Surface
+## 7. Complete API & FastMCP Surface
 
 ### FastAPI Gateway
 | Endpoint | Method | Purpose |
@@ -131,8 +153,9 @@ Instead of requiring third-party map tiles or API keys, the Control Tower render
 | `/api/v1/proposals` | `GET` / `POST` | List or create persisted reroute proposals (rate-limited write) |
 | `/api/v1/proposals/{id}` | `PATCH` | Approve or reject a pending proposal with atomic `409 Conflict` guard (rate-limited) |
 | `/api/v1/disruptions` | `GET` | List disruption scenario presets and active shock overlay state |
-| `/api/v1/disruptions/apply` | `POST` | Activate a non-destructive disruption scenario overlay (rate-limited) |
+| `/api/v1/disruptions/apply` | `POST` | Activate a static disruption preset or Live World Mode (`preset_id="live_world"`, rate-limited) |
 | `/api/v1/disruptions/reset` | `POST` | Clear the active disruption overlay and restore baseline telemetry (rate-limited) |
+| `/api/v1/signals/live` | `GET` | Read cached Live World signals (`gdacs`, `open_meteo`, `gdelt`, `portwatch`) & freshness telemetry (`< 10 ms` read-only) |
 | `/api/v1/shipments` | `GET` | Read-only shipment summaries with origin country & destination hub metadata |
 | `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
 | `/api/v1/warehouses` | `GET` | Read-only warehouse capacity utilization, shipment counts, and congestion aggregates |
@@ -145,3 +168,4 @@ Instead of requiring third-party map tiles or API keys, the Control Tower render
 | `predict_shipment_delay` | XGBoost + TreeSHAP | Predicts delay probability, risk tier, and top-5 SHAP factors |
 | `simulate_scenario` | Cost model + XGBoost (`readonly_user`) | Evaluates a carrier or transport-mode switch and assigns the SOP approval tier |
 | `optimize_reroute_portfolio` | `scipy.optimize.milp` (HiGHS) + XGBoost (`readonly_user`) | Solves joint multi-shipment reallocation under budget, carrier, and `<= 90%` hub caps |
+| `get_live_world_signals` | `live_world_signals` + `signal_ingestion_runs` (`readonly_user`) | Returns cached real-world global hazard signals and per-feed freshness telemetry |
