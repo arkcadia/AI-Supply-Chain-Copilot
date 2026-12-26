@@ -525,6 +525,10 @@ export function App() {
                   onMapTransformChange={setMapTransform}
                   showHazards={showMapHazards}
                   onToggleHazards={() => setShowMapHazards((v) => !v)}
+                  onEnableLiveWorld={() => {
+                    setShowMapHazards(true);
+                    applyDisruptionMutation.mutate('live_world');
+                  }}
                   onInspectEventInTab={(signalId) => {
                     setFocusedEventId(signalId);
                     setActiveTab('events');

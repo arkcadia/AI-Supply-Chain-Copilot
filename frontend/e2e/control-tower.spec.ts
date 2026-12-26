@@ -556,6 +556,14 @@ test.describe('Control Tower E2E Workflows', () => {
   test('activates Live World Mode, renders map hazard rings and clickable TreeSHAP provenance', async ({
     page,
   }) => {
+    // Bottom footer Events toggle is visible right from baseline and can activate Live World Mode
+    const mapFooter = page.locator('[data-map-telemetry-footer="true"]');
+    const footerHazardToggle = mapFooter.getByRole('button', {
+      name: /Toggle live hazard markers/i,
+    });
+    await expect(footerHazardToggle).toBeVisible();
+    await expect(mapFooter.getByText(/EVENTS \(2\)/i)).toBeVisible();
+
     await page.getByRole('button', { name: 'Disruption scenario injector' }).click();
     await page.getByRole('button', { name: /Live World Mode/i }).click();
 
@@ -596,10 +604,6 @@ test.describe('Control Tower E2E Workflows', () => {
 
     // Return to Overview and test bottom-footer hazard toggle + fullscreen + reset baseline
     await page.getByRole('button', { name: 'Control Tower (Overview)' }).click();
-    const mapFooter = page.locator('[data-map-telemetry-footer="true"]');
-    const footerHazardToggle = mapFooter.getByRole('button', {
-      name: /Toggle live hazard markers/i,
-    });
     await expect(footerHazardToggle).toBeVisible();
     await footerHazardToggle.click();
     await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);

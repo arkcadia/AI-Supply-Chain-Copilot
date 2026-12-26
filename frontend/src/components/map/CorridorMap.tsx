@@ -46,6 +46,7 @@ interface CorridorMapProps {
   ) => void;
   showHazards?: boolean;
   onToggleHazards?: () => void;
+  onEnableLiveWorld?: () => void;
 }
 
 interface CorridorArc {
@@ -118,6 +119,7 @@ export function CorridorMap({
   onMapTransformChange,
   showHazards: controlledShowHazards,
   onToggleHazards,
+  onEnableLiveWorld,
 }: CorridorMapProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
@@ -134,7 +136,15 @@ export function CorridorMap({
   const transform = mapTransform ?? internalTransform;
   const setTransform = onMapTransformChange ?? setInternalTransform;
   const showHazards = controlledShowHazards ?? internalShowHazards;
+  const hazardsVisible = liveWorldActive && showHazards;
+
   const handleToggleHazards = () => {
+    if (!liveWorldActive) {
+      if (onEnableLiveWorld) {
+        onEnableLiveWorld();
+        return;
+      }
+    }
     if (onToggleHazards) {
       onToggleHazards();
     } else {
@@ -780,30 +790,38 @@ export function CorridorMap({
             </>
           ) : null}
 
-          {liveWorldActive && liveSignals.length > 0 && (
+          {liveSignals.length > 0 && (
             <>
               {(activeSignal || activeArc) && <span className="text-line">|</span>}
               <button
                 type="button"
                 onClick={handleToggleHazards}
                 aria-label="Toggle live hazard markers"
-                aria-pressed={showHazards}
-                title={showHazards ? 'Hide hazard rings on map' : 'Show hazard rings on map'}
+                aria-pressed={hazardsVisible}
+                title={
+                  !liveWorldActive
+                    ? 'Enable Live World Mode and show global hazard rings on map'
+                    : showHazards
+                      ? 'Hide hazard rings on map'
+                      : 'Show hazard rings on map'
+                }
                 className={`ui-btn inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border cursor-pointer ${
-                  showHazards
+                  hazardsVisible
                     ? 'bg-risk/12 border-risk/35 text-risk hover:bg-risk/20'
                     : 'bg-panel border-line text-muted hover:text-ink hover:bg-elevated'
                 }`}
               >
-                {showHazards ? (
+                {hazardsVisible ? (
                   <Eye className="w-3 h-3 shrink-0" />
                 ) : (
                   <EyeOff className="w-3 h-3 shrink-0" />
                 )}
                 <span>
-                  {showHazards
-                    ? `EVENTS ON (${liveSignals.length})`
-                    : `HAZARDS HIDDEN (${liveSignals.length})`}
+                  {!liveWorldActive
+                    ? `EVENTS (${liveSignals.length})`
+                    : showHazards
+                      ? `EVENTS ON (${liveSignals.length})`
+                      : `HAZARDS HIDDEN (${liveSignals.length})`}
                 </span>
               </button>
             </>
