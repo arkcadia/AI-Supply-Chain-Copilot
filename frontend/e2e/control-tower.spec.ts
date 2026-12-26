@@ -594,10 +594,45 @@ test.describe('Control Tower E2E Workflows', () => {
       'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
     );
 
-    // Return to Overview and reset baseline
+    // Return to Overview and test hazard toggle + fullscreen + reset baseline
     await page.getByRole('button', { name: 'Control Tower (Overview)' }).click();
+    await page.getByRole('button', { name: /Toggle live hazard markers/i }).click();
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);
+    await expect(page.getByText(/HAZARDS HIDDEN \(2\)/i)).toBeVisible();
+    await page.getByRole('button', { name: /Toggle live hazard markers/i }).click();
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(2);
+
+    await page.getByRole('button', { name: /Enter fullscreen map/i }).click();
+    await expect(page.locator('[data-map-fullscreen="true"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-map-fullscreen="true"]')).toHaveCount(0);
+
     await page.getByRole('button', { name: /Reset Baseline/i }).click();
     await expect(page.getByText('Live World Mode Active')).toHaveCount(0);
     await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);
+  });
+
+  test('resizes workspace panels via drag handles and resets layout', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const inspector = page.locator('aside.workspace-split-side');
+    const initialBox = await inspector.boundingBox();
+    expect(initialBox).not.toBeNull();
+
+    // Drag vertical separator right to make the right inspector narrower and map wider
+    const vSep = page.getByRole('separator', { name: 'Resize entity inspector width' });
+    const sepBox = await vSep.boundingBox();
+    expect(sepBox).not.toBeNull();
+    await page.mouse.move(sepBox!.x + sepBox!.width / 2, sepBox!.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(sepBox!.x + 140, sepBox!.y + 80, { steps: 5 });
+    await page.mouse.up();
+
+    const resizedBox = await inspector.boundingBox();
+    expect(resizedBox!.width).toBeLessThan(initialBox!.width - 80);
+
+    // Reset Layout button appears and restores default panel widths
+    await page.getByRole('button', { name: 'Reset panel layout' }).click();
+    const restoredBox = await inspector.boundingBox();
+    expect(Math.abs(restoredBox!.width - initialBox!.width)).toBeLessThan(8);
   });
 });

@@ -1,5 +1,15 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { ExternalLink, LocateFixed, Minus, Plus, X } from 'lucide-react';
+import {
+  ExternalLink,
+  Eye,
+  EyeOff,
+  LocateFixed,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-react';
 import type {
   LiveWorldSignal,
   ShipmentSummary,
@@ -23,6 +33,7 @@ interface CorridorMapProps {
   liveSignals?: LiveWorldSignal[];
   liveWorldActive?: boolean;
   onInspectEventInTab?: (signalId: string) => void;
+  mapHeightPx?: number;
 }
 
 interface CorridorArc {
@@ -90,10 +101,13 @@ export function CorridorMap({
   liveSignals = [],
   liveWorldActive = false,
   onInspectEventInTab,
+  mapHeightPx = 268,
 }: CorridorMapProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
+  const [showHazards, setShowHazards] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -103,8 +117,26 @@ export function CorridorMap({
     if (!liveWorldActive) {
       setSelectedSignalId(null);
       setHoveredSignalId(null);
+    } else {
+      setShowHazards(true);
     }
   }, [liveWorldActive]);
+
+  useEffect(() => {
+    if (!showHazards) {
+      setSelectedSignalId(null);
+      setHoveredSignalId(null);
+    }
+  }, [showHazards]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen]);
 
   const arcs = useMemo<CorridorArc[]>(() => {
     const seenLanes = new Set<string>();
@@ -163,7 +195,7 @@ export function CorridorMap({
     null;
 
   const projectedSignals = useMemo(() => {
-    if (!liveWorldActive || liveSignals.length === 0) return [];
+    if (!liveWorldActive || !showHazards || liveSignals.length === 0) return [];
     return liveSignals
       .map((sig) => {
         const pt = STATIC_WORLD_GEO.projection([sig.lon, sig.lat]);
@@ -174,7 +206,7 @@ export function CorridorMap({
         (item): item is { signal: LiveWorldSignal; pt: [number, number] } =>
           item !== null
       );
-  }, [liveWorldActive, liveSignals]);
+  }, [liveWorldActive, showHazards, liveSignals]);
 
   const selectedSignal =
     projectedSignals.find((s) => s.signal.signal_id === selectedSignalId)?.signal ??
@@ -249,20 +281,49 @@ export function CorridorMap({
   const invScale = 1 / transform.scale;
 
   return (
-    <section className="bg-panel flex flex-col shrink-0">
+    <section
+      data-map-fullscreen={isFullscreen ? 'true' : undefined}
+      role={isFullscreen ? 'dialog' : undefined}
+      aria-label={isFullscreen ? 'Fullscreen corridor map' : undefined}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-panel flex flex-col'
+          : 'bg-panel flex flex-col shrink-0'
+      }
+    >
       {/* Corridor Section Bar */}
-      <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
             Network Corridors
           </h2>
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted tabular-nums">
             {arcs.length} LANES
           </span>
-          {projectedSignals.length > 0 && (
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-risk/12 border border-risk/35 text-risk tabular-nums">
-              {projectedSignals.length} LIVE HAZARDS
-            </span>
+          {liveWorldActive && liveSignals.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowHazards((v) => !v)}
+              aria-label="Toggle live hazard markers"
+              aria-pressed={showHazards}
+              title={showHazards ? 'Hide hazard rings on map' : 'Show hazard rings on map'}
+              className={`ui-btn inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] border tabular-nums cursor-pointer ${
+                showHazards
+                  ? 'bg-risk/12 border-risk/35 text-risk hover:bg-risk/20'
+                  : 'bg-well border-line text-muted hover:text-ink hover:bg-elevated'
+              }`}
+            >
+              {showHazards ? (
+                <Eye className="w-3 h-3 shrink-0" />
+              ) : (
+                <EyeOff className="w-3 h-3 shrink-0" />
+              )}
+              <span>
+                {showHazards
+                  ? `${liveSignals.length} LIVE HAZARDS`
+                  : `HAZARDS HIDDEN (${liveSignals.length})`}
+              </span>
+            </button>
           )}
         </div>
 
@@ -279,16 +340,32 @@ export function CorridorMap({
             <span className="w-1.5 h-1.5 rounded-full bg-ok" />
             Nominal
           </span>
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] bg-panel border border-line text-[10px] font-mono text-ink hover:bg-elevated cursor-pointer"
+            >
+              <Minimize2 className="w-3 h-3" />
+              Exit Fullscreen
+            </button>
+          )}
         </div>
       </div>
 
       {/* Geospatial Map Viewport */}
       <div
         ref={viewportRef}
-        style={{ backgroundColor: 'var(--map-ocean)' }}
-        className="relative w-full h-[250px] xl:h-[268px] border-b border-line-subtle overflow-hidden select-none flex items-center justify-center"
+        style={
+          isFullscreen
+            ? { backgroundColor: 'var(--map-ocean)' }
+            : { backgroundColor: 'var(--map-ocean)', height: `${mapHeightPx}px` }
+        }
+        className={`relative w-full border-b border-line-subtle overflow-hidden select-none flex items-center justify-center ${
+          isFullscreen ? 'flex-1 min-h-0' : ''
+        }`}
       >
-        {/* Top-Right Blueprint Zoom Controls */}
+        {/* Top-Right Blueprint Zoom & Fullscreen Controls */}
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center bg-panel/95 border border-line rounded-[3px] divide-x divide-line">
           <button
             type="button"
@@ -316,6 +393,20 @@ export function CorridorMap({
             className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
           >
             <LocateFixed className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen map'}
+            aria-label={isFullscreen ? 'Exit fullscreen map' : 'Enter fullscreen map'}
+            aria-pressed={isFullscreen}
+            className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-3 h-3" />
+            ) : (
+              <Maximize2 className="w-3 h-3" />
+            )}
           </button>
         </div>
 

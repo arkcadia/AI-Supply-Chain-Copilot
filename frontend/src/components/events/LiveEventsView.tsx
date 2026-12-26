@@ -1,10 +1,20 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react';
 import {
   ArrowUpRight,
   ExternalLink,
   Globe,
   LocateFixed,
   MapPin,
+  Maximize2,
+  Minimize2,
   Minus,
   Plus,
   Radio,
@@ -19,6 +29,7 @@ import type {
   SignalSource,
   WarehouseSummary,
 } from '../../api/types';
+import { ResizeHandle } from '../layout/ResizeHandle';
 import { WAREHOUSE_COORDS } from '../../lib/geo';
 import {
   MAP_HEIGHT,
@@ -36,6 +47,12 @@ interface LiveEventsViewProps {
   initialSignalId?: string | null;
   onToggleLiveWorld: (enable: boolean) => void;
   onAskCopilot?: (prompt: string) => void;
+  mapHeightPx?: number;
+  inspectorPct?: number;
+  onResizeMapHeight?: (deltaPx: number) => void;
+  onResetMapHeight?: () => void;
+  onResizeInspectorPct?: (deltaPct: number) => void;
+  onResetInspectorPct?: () => void;
 }
 
 const SOURCE_LABELS: Record<SignalSource, string> = {
@@ -109,15 +126,32 @@ export function LiveEventsView({
   initialSignalId = null,
   onToggleLiveWorld,
   onAskCopilot,
+  mapHeightPx = 320,
+  inspectorPct = 36,
+  onResizeMapHeight,
+  onResetMapHeight,
+  onResizeInspectorPct,
+  onResetInspectorPct,
 }: LiveEventsViewProps) {
   const [sourceFilter, setSourceFilter] = useState<SignalSource | 'all'>('all');
   const [hazardFilter, setHazardFilter] = useState<HazardType | 'all'>('all');
   const [selectedSignalId, setSelectedSignalId] = useState<string | null>(initialSignalId);
   const [hoveredSignalId, setHoveredSignalId] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const splitRef = useRef<HTMLDivElement | null>(null);
   const dragStart = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen]);
 
   const allSignals = snapshot?.signals ?? [];
 
@@ -404,12 +438,25 @@ export function LiveEventsView({
         </button>
       </div>
 
-      {/* Main Two-Column Events Workspace */}
-      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 min-h-0">
-        {/* Left: Clean Events-Only World Map + Synchronized Events Table */}
-        <div className="xl:col-span-7 2xl:col-span-8 flex flex-col divide-y divide-line min-w-0 min-h-0 lg:overflow-y-auto">
-          <section className="bg-panel flex flex-col shrink-0">
-            <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3">
+      {/* Main Two-Column Resizable Events Workspace */}
+      <div
+        ref={splitRef}
+        style={{ '--split-side-pct': `${inspectorPct}%` } as CSSProperties}
+        className="flex-1 workspace-split min-h-0"
+      >
+        {/* Left: Clean Events-Only World Map + Resizable Handle + Synchronized Events Table */}
+        <div className="workspace-split-main flex flex-col min-w-0 min-h-0 lg:overflow-y-auto">
+          <section
+            data-events-map-fullscreen={isFullscreen ? 'true' : undefined}
+            role={isFullscreen ? 'dialog' : undefined}
+            aria-label={isFullscreen ? 'Fullscreen global events map' : undefined}
+            className={
+              isFullscreen
+                ? 'fixed inset-0 z-50 bg-panel flex flex-col'
+                : 'bg-panel flex flex-col shrink-0'
+            }
+          >
+            <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
                   Global Events Map (Corridors Cleared)
@@ -437,13 +484,29 @@ export function LiveEventsView({
                   <span className="w-1.5 h-1.5 rounded-full bg-muted/70" />
                   Hub Ref
                 </span>
+                {isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreen(false)}
+                    className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] bg-panel border border-line text-[10px] font-mono text-ink hover:bg-elevated cursor-pointer"
+                  >
+                    <Minimize2 className="w-3 h-3" />
+                    Exit Fullscreen
+                  </button>
+                )}
               </div>
             </div>
 
             <div
               ref={viewportRef}
-              style={{ backgroundColor: 'var(--map-ocean)' }}
-              className="relative w-full h-[290px] xl:h-[330px] border-b border-line-subtle overflow-hidden select-none flex items-center justify-center"
+              style={
+                isFullscreen
+                  ? { backgroundColor: 'var(--map-ocean)' }
+                  : { backgroundColor: 'var(--map-ocean)', height: `${mapHeightPx}px` }
+              }
+              className={`relative w-full border-b border-line-subtle overflow-hidden select-none flex items-center justify-center ${
+                isFullscreen ? 'flex-1 min-h-0' : ''
+              }`}
             >
               <div className="absolute top-2.5 right-2.5 z-10 flex items-center bg-panel/95 border border-line rounded-[3px] divide-x divide-line">
                 <button
@@ -472,6 +535,22 @@ export function LiveEventsView({
                   className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
                 >
                   <LocateFixed className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen((v) => !v)}
+                  title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen events map'}
+                  aria-label={
+                    isFullscreen ? 'Exit fullscreen events map' : 'Enter fullscreen events map'
+                  }
+                  aria-pressed={isFullscreen}
+                  className="ui-btn w-6 h-6 flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-3 h-3" />
+                  ) : (
+                    <Maximize2 className="w-3 h-3" />
+                  )}
                 </button>
               </div>
 
@@ -619,7 +698,42 @@ export function LiveEventsView({
                 </g>
               </svg>
             </div>
+
+            {isFullscreen && selectedSignal && (
+              <div className="px-4 py-2 bg-well border-t border-line flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] bg-risk/12 text-risk border border-risk/35 shrink-0">
+                    {SOURCE_LABELS[selectedSignal.source]}
+                  </span>
+                  <span className="text-ink font-medium truncate">{selectedSignal.title}</span>
+                </div>
+                <div className="flex items-center gap-2.5 font-mono text-[10px] text-muted shrink-0">
+                  <span>SEV {Math.round(selectedSignal.severity * 100)}%</span>
+                  <span>
+                    {selectedSignal.lat.toFixed(2)}°, {selectedSignal.lon.toFixed(2)}°
+                  </span>
+                  <a
+                    href={selectedSignal.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-brand-soft border border-brand/35 text-brand-text hover:underline font-semibold"
+                  >
+                    Open Official Source
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                </div>
+              </div>
+            )}
           </section>
+
+          {onResizeMapHeight && (
+            <ResizeHandle
+              orientation="horizontal"
+              label="Resize events map height"
+              onDelta={onResizeMapHeight}
+              onReset={onResetMapHeight}
+            />
+          )}
 
           {/* Synchronized Events Table */}
           <section className="flex-1 bg-panel flex flex-col min-h-0">
@@ -712,8 +826,21 @@ export function LiveEventsView({
           </section>
         </div>
 
+        {onResizeInspectorPct && (
+          <ResizeHandle
+            orientation="vertical"
+            label="Resize event inspector width"
+            className="hidden xl:flex"
+            onDelta={(deltaPx) => {
+              const containerW = splitRef.current?.getBoundingClientRect().width || 1280;
+              onResizeInspectorPct(-(deltaPx / containerW) * 100);
+            }}
+            onReset={onResetInspectorPct}
+          />
+        )}
+
         {/* Right: Docked Event Detail Inspector */}
-        <aside className="xl:col-span-5 2xl:col-span-4 border-t xl:border-t-0 xl:border-l border-line bg-panel min-w-0 lg:overflow-y-auto">
+        <aside className="workspace-split-side border-t xl:border-t-0 border-line bg-panel min-w-0 lg:overflow-y-auto">
           {!selectedSignal ? (
             <div className="p-8 text-xs font-mono text-muted text-center">
               Click an event ring on the map or a row in the table to inspect telemetry and open its

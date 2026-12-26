@@ -175,4 +175,52 @@ describe('CorridorMap hub cross-filtering', () => {
     await user.click(screen.getByRole('button', { name: /Clear selected event/i }));
     expect(screen.queryByText('PINNED')).not.toBeInTheDocument();
   });
+
+  it('toggles live hazard circles off/on and enters/exits fullscreen mode', async () => {
+    const user = userEvent.setup();
+    const signals: LiveWorldSignal[] = [
+      {
+        signal_id: 'gdacs-tc-77',
+        source: 'gdacs',
+        hazard_type: 'cyclone',
+        title: 'Typhoon Alpha',
+        severity: 0.9,
+        lat: 24.6,
+        lon: 122.4,
+        blast_radius_km: 800,
+        affected_chokepoint_id: null,
+        observed_at: '2026-12-26T18:00:00Z',
+        expires_at: '2026-12-29T18:00:00Z',
+        source_url: 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=77',
+        raw_metrics: { alert_level: 'RED' },
+      },
+    ];
+
+    const { container } = render(
+      <CorridorMap
+        shipments={SHIPMENTS}
+        warehouses={WAREHOUSES}
+        selectedShipmentId="SHP-00055"
+        onSelectShipment={vi.fn()}
+        liveSignals={signals}
+        liveWorldActive={true}
+      />
+    );
+
+    // Toggle hazard circles OFF then back ON
+    expect(container.querySelectorAll('[data-signal-hit="true"]')).toHaveLength(1);
+    const toggleBtn = screen.getByRole('button', { name: /Toggle live hazard markers/i });
+    await user.click(toggleBtn);
+    expect(container.querySelectorAll('[data-signal-hit="true"]')).toHaveLength(0);
+    expect(screen.getByText(/HAZARDS HIDDEN \(1\)/i)).toBeInTheDocument();
+
+    await user.click(toggleBtn);
+    expect(container.querySelectorAll('[data-signal-hit="true"]')).toHaveLength(1);
+
+    // Enter & exit fullscreen via button + Escape
+    await user.click(screen.getByRole('button', { name: /Enter fullscreen map/i }));
+    expect(container.querySelector('[data-map-fullscreen="true"]')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(container.querySelector('[data-map-fullscreen="true"]')).toBeNull();
+  });
 });
