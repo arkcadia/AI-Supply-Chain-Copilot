@@ -570,6 +570,32 @@ test.describe('Control Tower E2E Workflows', () => {
       'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
     );
 
+    // Click hazard ring to pin it, move mouse away, verify Source link stays visible & clickable
+    await page.locator('[data-signal-hit="true"]').first().click();
+    await page.mouse.move(10, 10);
+    await expect(page.getByText('PINNED')).toBeVisible();
+    const pinnedSource = page.locator('[data-pinned-signal-source="true"]');
+    await expect(pinnedSource).toBeVisible();
+    await expect(pinnedSource).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
+    );
+
+    // Jump straight to the Global Events tab via Details button
+    await page.getByRole('button', { name: /^Details$/i }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Global Events', exact: true })
+    ).toBeVisible();
+    await expect(page.locator('[data-events-only-layer="true"]')).toBeVisible();
+    await expect(page.locator('[data-corridor-hit="true"]')).toHaveCount(0);
+    await expect(page.locator('[data-event-marker="true"]')).toHaveCount(2);
+    await expect(page.locator('[data-event-inspector-source="true"]')).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
+    );
+
+    // Return to Overview and reset baseline
+    await page.getByRole('button', { name: 'Control Tower (Overview)' }).click();
     await page.getByRole('button', { name: /Reset Baseline/i }).click();
     await expect(page.getByText('Live World Mode Active')).toHaveCount(0);
     await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);

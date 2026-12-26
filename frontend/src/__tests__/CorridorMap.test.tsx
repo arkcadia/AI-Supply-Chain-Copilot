@@ -124,4 +124,55 @@ describe('CorridorMap hub cross-filtering', () => {
     expect(container.querySelector('[data-live-signals-layer="true"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-signal-hit="true"]')).toHaveLength(1);
   });
+
+  it('pins a Live World hazard on click so Source link stays clickable after pointer leaves', async () => {
+    const user = userEvent.setup();
+    const onInspectEventInTab = vi.fn();
+    const signals: LiveWorldSignal[] = [
+      {
+        signal_id: 'gdacs-eq-99',
+        source: 'gdacs',
+        hazard_type: 'earthquake',
+        title: 'Earthquake in Indonesia',
+        severity: 0.95,
+        lat: -6.2,
+        lon: 106.8,
+        blast_radius_km: 450,
+        affected_chokepoint_id: null,
+        observed_at: '2026-12-26T18:00:00Z',
+        expires_at: '2026-12-29T18:00:00Z',
+        source_url: 'https://www.gdacs.org/report.aspx?eventtype=EQ&eventid=99',
+        raw_metrics: { alert_level: 'RED', country: 'Indonesia' },
+      },
+    ];
+
+    render(
+      <CorridorMap
+        shipments={SHIPMENTS}
+        warehouses={WAREHOUSES}
+        selectedShipmentId="SHP-00055"
+        onSelectShipment={vi.fn()}
+        liveSignals={signals}
+        liveWorldActive={true}
+        onInspectEventInTab={onInspectEventInTab}
+      />
+    );
+
+    const marker = screen.getByRole('button', { name: /Inspect event: Earthquake in Indonesia/i });
+    await user.click(marker);
+    await user.unhover(marker);
+
+    expect(screen.getByText('PINNED')).toBeInTheDocument();
+    const sourceLink = screen.getByRole('link', { name: /Source/i });
+    expect(sourceLink).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=EQ&eventid=99'
+    );
+
+    await user.click(screen.getByRole('button', { name: /^Details$/i }));
+    expect(onInspectEventInTab).toHaveBeenCalledWith('gdacs-eq-99');
+
+    await user.click(screen.getByRole('button', { name: /Clear selected event/i }));
+    expect(screen.queryByText('PINNED')).not.toBeInTheDocument();
+  });
 });

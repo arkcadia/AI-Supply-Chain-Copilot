@@ -31,6 +31,7 @@ import {
 import { CorridorMap } from './components/map/CorridorMap';
 import { ShipmentTable } from './components/shipments/ShipmentTable';
 import { ShipmentInspector } from './components/inspector/ShipmentInspector';
+import { LiveEventsView } from './components/events/LiveEventsView';
 import { WarehousesView } from './components/warehouses/WarehousesView';
 import { ProposalsView } from './components/proposals/ProposalsView';
 import { CopilotView } from './components/copilot/CopilotView';
@@ -41,6 +42,7 @@ export function App() {
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string | null>(null);
   const [selectedShipmentId, setSelectedShipmentId] = useState<string | null>(null);
+  const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
   const [pendingCopilotPrompt, setPendingCopilotPrompt] = useState<string | null>(null);
   const [aipDrawerOpen, setAipDrawerOpen] = useState<boolean>(false);
   const [dark, setDark] = useState<boolean>(true);
@@ -148,20 +150,24 @@ export function App() {
     liveSignalsQuery.isFetching;
 
   const activeError =
-    activeTab === 'warehouses'
-      ? warehousesQuery.error
-      : activeTab === 'approvals'
-        ? proposalsQuery.error
-        : shipmentsQuery.error ?? warehousesQuery.error;
+    activeTab === 'events'
+      ? liveSignalsQuery.error
+      : activeTab === 'warehouses'
+        ? warehousesQuery.error
+        : activeTab === 'approvals'
+          ? proposalsQuery.error
+          : shipmentsQuery.error ?? warehousesQuery.error;
 
   const moduleLabel =
     activeTab === 'overview'
       ? 'Control Tower'
-      : activeTab === 'warehouses'
-        ? 'Hub Network'
-        : activeTab === 'approvals'
-          ? 'Approval Ledger'
-          : 'AIP Assist';
+      : activeTab === 'events'
+        ? 'Global Events'
+        : activeTab === 'warehouses'
+          ? 'Hub Network'
+          : activeTab === 'approvals'
+            ? 'Approval Ledger'
+            : 'AIP Assist';
 
   const filterChips: Array<{
     id: RiskFilter;
@@ -183,6 +189,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         alertWarehouseCount={alertWarehouses.length}
+        liveSignalCount={liveSignalsQuery.data?.active_count ?? 0}
         pendingProposalCount={pendingProposalCount}
         health={healthQuery.data}
         healthError={healthQuery.isError}
@@ -485,6 +492,10 @@ export function App() {
                   onSelectWarehouse={setSelectedWarehouseId}
                   liveSignals={liveSignalsQuery.data?.signals}
                   liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
+                  onInspectEventInTab={(signalId) => {
+                    setFocusedEventId(signalId);
+                    setActiveTab('events');
+                  }}
                 />
                 <ShipmentTable
                   shipments={filteredShipments}
@@ -509,6 +520,27 @@ export function App() {
               </aside>
             </div>
           </div>
+        )}
+
+        {activeTab === 'events' && (
+          <LiveEventsView
+            snapshot={liveSignalsQuery.data}
+            warehouses={warehouses}
+            isLoading={liveSignalsQuery.isLoading}
+            liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
+            isDisruptionBusy={
+              applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
+            }
+            initialSignalId={focusedEventId}
+            onToggleLiveWorld={(enable) => {
+              if (enable) applyDisruptionMutation.mutate('live_world');
+              else resetDisruptionMutation.mutate();
+            }}
+            onAskCopilot={(prompt) => {
+              setPendingCopilotPrompt(prompt);
+              setAipDrawerOpen(true);
+            }}
+          />
         )}
 
         {activeTab === 'warehouses' && (
