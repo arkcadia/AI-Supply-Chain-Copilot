@@ -110,6 +110,38 @@ SCHEMA_CATALOG: tuple[TableSchemaSpec, ...] = (
             }
         ),
     ),
+    TableSchemaSpec(
+        name="live_world_signals",
+        ddl=(
+            "live_world_signals(signal_id, source, hazard_type, title, severity, "
+            "lat, lon, blast_radius_km, affected_chokepoint_id, observed_at, "
+            "expires_at, source_url, raw_metrics)"
+        ),
+        keywords=frozenset(
+            {
+                "live",
+                "world",
+                "signal",
+                "signals",
+                "gdacs",
+                "cyclone",
+                "typhoon",
+                "flood",
+                "earthquake",
+                "storm",
+                "wave",
+                "marine",
+                "gdelt",
+                "strike",
+                "chokepoint",
+                "suez",
+                "panama",
+                "mandeb",
+                "portwatch",
+                "hazard",
+            }
+        ),
+    ),
 )
 
 

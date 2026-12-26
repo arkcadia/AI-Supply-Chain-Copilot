@@ -1,10 +1,16 @@
-"""Non-destructive in-memory disruption scenario presets and overlay state."""
+"""Non-destructive in-memory disruption scenario presets and Live World overlay state."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
+
+from src.signals.overlay import LiveWorldOverlay
+from src.signals.schemas import LiveWorldSignal
+
+LIVE_WORLD_PRESET_ID = "live_world"
+DisruptionMode = Literal["baseline", "preset", "live_world"]
 
 
 @dataclass(frozen=True)
@@ -99,14 +105,36 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 class DisruptionManager:
-    """Tracks the currently active scenario overlay without mutating the seeded DB."""
+    """Tracks the active scenario overlay (static preset or Live World) without mutating the DB."""
 
     def __init__(self) -> None:
+        self._mode: DisruptionMode = "baseline"
         self._active_id: str | None = None
         self._activated_at_utc: str | None = None
+        self._live_overlay = LiveWorldOverlay()
+        self._live_freshness: str = "EMPTY"
+
+    @property
+    def mode(self) -> DisruptionMode:
+        return self._mode
+
+    @property
+    def live_signals(self) -> list[LiveWorldSignal]:
+        return self._live_overlay.signals
 
     @property
     def active_preset(self) -> DisruptionPreset | None:
+        if self._mode == "live_world":
+            count = len(self._live_overlay.signals)
+            return DisruptionPreset(
+                preset_id=LIVE_WORLD_PRESET_ID,
+                name="Live World Mode",
+                severity="high" if count > 0 else "low",
+                description=(
+                    f"Real-world GDACS, Open-Meteo Marine, GDELT & IMF PortWatch telemetry "
+                    f"({count} active signals · {self._live_freshness})."
+                ),
+            )
         if self._active_id is None:
             return None
         return DISRUPTION_PRESETS.get(self._active_id)
@@ -114,21 +142,44 @@ class DisruptionManager:
     def apply_preset(self, preset_id: str) -> dict[str, Any]:
         if preset_id not in DISRUPTION_PRESETS:
             raise KeyError(f"Unknown disruption preset '{preset_id}'.")
+        self._mode = "preset"
         self._active_id = preset_id
         self._activated_at_utc = datetime.now(UTC).isoformat()
+        self._live_overlay.update([])
+        self._live_freshness = "EMPTY"
+        return self.snapshot()
+
+    def apply_live_world(
+        self,
+        signals: list[LiveWorldSignal],
+        *,
+        freshness: str = "CACHED",
+    ) -> dict[str, Any]:
+        """Activate Live World Mode projecting real-world global signals onto telemetry."""
+        self._mode = "live_world"
+        self._active_id = LIVE_WORLD_PRESET_ID
+        self._activated_at_utc = datetime.now(UTC).isoformat()
+        self._live_overlay.update(signals)
+        self._live_freshness = freshness
         return self.snapshot()
 
     def reset(self) -> dict[str, Any]:
+        self._mode = "baseline"
         self._active_id = None
         self._activated_at_utc = None
+        self._live_overlay.update([])
+        self._live_freshness = "EMPTY"
         return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:
         preset = self.active_preset
         return {
+            "mode": self._mode,
             "active_preset_id": self._active_id,
             "active_preset": preset.to_dict() if preset else None,
             "activated_at_utc": self._activated_at_utc,
+            "live_signal_count": len(self._live_overlay.signals),
+            "live_freshness": self._live_freshness,
             "presets": [p.to_dict() for p in DISRUPTION_PRESETS.values()],
         }
 
@@ -146,6 +197,8 @@ class DisruptionManager:
         )
 
     def apply_to_shipment(self, row: dict[str, Any]) -> dict[str, Any]:
+        if self._mode == "live_world":
+            return self._live_overlay.apply_to_shipment(row)
         preset = self.active_preset
         if preset is None or not self.shipment_matches(row, preset):
             return row
@@ -170,6 +223,8 @@ class DisruptionManager:
         return out
 
     def apply_to_warehouse(self, row: dict[str, Any]) -> dict[str, Any]:
+        if self._mode == "live_world":
+            return self._live_overlay.apply_to_warehouse(row)
         preset = self.active_preset
         if preset is None:
             return row

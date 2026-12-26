@@ -10,16 +10,23 @@ from sqlalchemy.engine import Engine
 from src.core.config import Settings, get_settings
 from src.core.logging import configure_logging, get_logger
 from src.mcp_server.optimizer import OptimizePortfolioInput, optimize_reroute_portfolio
-from src.mcp_server.schemas import DocSearchInput, SimulateScenarioInput, SQLQueryInput
+from src.mcp_server.schemas import (
+    DocSearchInput,
+    LiveSignalsQueryInput,
+    SimulateScenarioInput,
+    SQLQueryInput,
+)
 from src.mcp_server.tools import (
     execute_delay_prediction,
     execute_doc_search,
+    execute_live_world_signals,
     execute_readonly_sql,
     execute_scenario_simulation,
 )
 from src.ml.features import ShipmentFeatures
 from src.ml.predict import DelayPredictor
 from src.rag.embeddings import EmbeddingProvider
+from src.signals.schemas import SignalSource
 
 logger = get_logger(__name__)
 
@@ -124,6 +131,19 @@ def create_mcp_server(
             predictor=predictor,
         )
         return result.model_dump()
+
+    @mcp.tool()
+    def get_live_world_signals(
+        source: SignalSource | None = None,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        """Fetch cached real-world global signals (GDACS, Open-Meteo, GDELT, IMF PortWatch).
+
+        Reads strictly from live_world_signals via readonly_user (<10 ms, zero external HTTP).
+        """
+        validated = LiveSignalsQueryInput(source=source, limit=limit)
+        result = execute_live_world_signals(validated, engine=readonly_engine)
+        return result.model_dump(mode="json")
 
     return mcp
 

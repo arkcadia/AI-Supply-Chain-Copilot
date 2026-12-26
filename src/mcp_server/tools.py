@@ -17,6 +17,7 @@ from src.core.tracing import trace_span
 from src.mcp_server.schemas import (
     DocSearchInput,
     DocSearchResult,
+    LiveSignalsQueryInput,
     ScenarioSnapshot,
     SimulateScenarioInput,
     SimulationResult,
@@ -28,6 +29,8 @@ from src.ml.features import ShipmentFeatures
 from src.ml.predict import DelayPrediction, DelayPredictor, get_predictor
 from src.rag.embeddings import EmbeddingProvider
 from src.rag.retriever import search_documents
+from src.signals.repository import get_live_signals_snapshot
+from src.signals.schemas import LiveSignalsSnapshot
 
 
 def _json_safe(value: Any) -> Any:
@@ -138,6 +141,24 @@ def execute_delay_prediction(
     """Compute XGBoost delay risk probability and top-5 SHAP feature attributions."""
     active_predictor = predictor or get_predictor(auto_train=True)
     return active_predictor.predict(features)
+
+
+def execute_live_world_signals(
+    payload: LiveSignalsQueryInput,
+    *,
+    engine: Engine | None = None,
+) -> LiveSignalsSnapshot:
+    """Read cached Live World Mode signals & source freshness watermarks via readonly_user."""
+    active_engine = engine or get_readonly_engine()
+    snapshot = get_live_signals_snapshot(active_engine, source=payload.source)
+    if len(snapshot.signals) > payload.limit:
+        return snapshot.model_copy(
+            update={
+                "signals": snapshot.signals[: payload.limit],
+                "active_count": len(snapshot.signals[: payload.limit]),
+            }
+        )
+    return snapshot
 
 
 def _determine_approval_and_recommendation(
