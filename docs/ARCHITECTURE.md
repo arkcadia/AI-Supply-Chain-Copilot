@@ -1,6 +1,6 @@
 # Architecture & Engineering Decisions
 
-This document details the architectural boundaries, security controls, RAG/ML specifications, API/MCP contracts, and public-demo threat model for **AI Supply Chain Copilot**.
+This document details the architectural boundaries, security controls, Hybrid RAG & ML specifications, API/MCP contracts, and public-demo threat model for **AI Supply Chain Copilot**.
 
 ---
 
@@ -25,17 +25,17 @@ flowchart LR
         Predict["XGBoost + TreeSHAP\n+ Live PSI Drift (/model/health)"]
         Overlay["In-Memory Disruption Overlay\n(4 shock presets)"]
         Ledger["Approval Ledger\n(atomic WHERE status='pending')"]
-        Agent["LangGraph StateGraph\n(Ollama / OpenAI / Demo Mode)"]
+        Agent["LangGraph StateGraph + interrupt()\n(Ollama qwen2.5:7b / OpenAI / Demo Router)"]
     end
 
-    subgraph MCP["FastMCP Trust Boundary (:8001 SSE / in-process fallback)"]
+    subgraph MCP["FastMCP Trust Boundary (:8001 SSE / in-process — ZERO RW DB creds)"]
         SQLGuard["Layer 1: sqlglot AST Guardrail\n(SELECT-only, allowlist, LIMIT<=500)"]
-        Tools["4 Typed Tools\nquery_sql | search_docs | predict | simulate"]
+        Tools["5 Typed Tools\nquery_sql | search_docs | predict | simulate | optimize_portfolio"]
     end
 
     subgraph Data["Data & Tracking Layer"]
-        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user\ndefault_transaction_read_only=on\nstatement_timeout=5000ms")]
-        RW[("PostgreSQL RW / SQLite local\nreroute_proposals + pgvector HNSW")]
+        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user (SELECT-only, read_only=on, 5s timeout)\nRelational tables + Hybrid RAG\n(pgvector HNSW + tsvector GIN -> RRF k=60)")]
+        RW[("PostgreSQL RW / SQLite local\nreroute_proposals + ingestion writes")]
         MLflow["MLflow Tracking (:5000)"]
     end
 
@@ -47,55 +47,56 @@ flowchart LR
     Predict --> MLflow
     Agent --> Tools
     Tools --> SQLGuard --> RO
-    Tools --> RW
+    Tools -->|"search_docs / simulate / optimize (RO)"| RO
     Tools --> Predict
 ```
 
 ---
 
-## 2. Defense-in-Depth Read-Only Text-to-SQL
+## 2. Defense-in-Depth Read-Only Text-to-SQL & MCP Isolation
 
-Allowing an LLM to generate arbitrary SQL against an operational database requires layered enforcement so no single bypass can mutate data or degrade availability:
+Allowing an LLM to query an operational database requires layered enforcement so no single bypass can mutate data or degrade availability:
 
 1. **Layer 1 — AST Guardrail (`src/mcp_server/sql_guardrail.py`):**
    - Parses every query with `sqlglot` (`read="postgres"`) instead of brittle regexes.
-   - Rejects multi-statement queries, non-`SELECT` top-level statements, nested write/DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), unsafe functions (`pg_sleep`, `dblink`, `pg_read_file`), and any table outside the domain allowlist (`suppliers`, `carriers`, `warehouses`, `shipments`).
+   - Rejects multi-statement queries, non-`SELECT` top-level statements, nested write/DDL sub-expressions (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `GRANT`, `COPY`, `SELECT INTO`), unsafe functions (`pg_sleep`, `dblink`, `pg_read_file`), and any table outside the domain allowlist (`suppliers`, `carriers`, `warehouses`, `shipments`, `document_chunks`).
    - Injects a default `LIMIT 50` when omitted and caps explicit limits at `500`.
-2. **Layer 2 — Database Role Isolation (`scripts/init_db.sql`, `src/core/db.py`):**
-   - Text-to-SQL executes exclusively over `get_readonly_engine()`, bound to PostgreSQL's `readonly_user` role (`SELECT`-only grants, `default_transaction_read_only = on`, `statement_timeout = '5000ms'`).
+2. **Layer 2 — Database Role & Container Isolation (`scripts/init_db.sql`, `src/core/db.py`, `docker-compose.yml`):**
+   - All read-only MCP database operations (`query_supply_chain_sql`, `search_supply_chain_docs`, `simulate_scenario`, `optimize_reroute_portfolio`) execute exclusively over `get_readonly_engine()`, bound to PostgreSQL's `readonly_user` role (`SELECT`-only grants across all public tables including `document_chunks`, `default_transaction_read_only = on`, `statement_timeout = '5000ms'`).
+   - In `docker-compose.yml`, the `mcp_server` container does **not** receive `POSTGRES_USER` or `POSTGRES_PASSWORD` — it holds zero write credentials.
    - On local SQLite (`make dev` and unit tests), the engine attaches a SQLAlchemy `connect` listener executing `PRAGMA query_only = ON`.
 
 ---
 
-## 3. Concrete RAG & ML Specifications
+## 3. Concrete Hybrid RAG & ML Specifications
 
-### RAG Pipeline (`src/rag/`, `scripts/init_db.sql`)
+### Hybrid RAG Pipeline (`src/rag/`, `scripts/init_db.sql`)
 | Parameter | Value | Source |
 | :--- | :--- | :--- |
 | **Primary Embedding Model** | `sentence-transformers/all-MiniLM-L6-v2` (384-dim, L2-normalized, CPU) | `src/rag/embeddings.py`, `src/core/config.py` |
-| **Offline / Demo Fallback** | `DeterministicHashEmbedder` (384-dim token unigram + bigram Blake2b hashing, enabled via `USE_HASH_EMBEDDER=true`) | `src/rag/embeddings.py`, `Dockerfile.demo` |
-| **Chunking Strategy** | Markdown `##` section-aware splitting with parent `# Title` prepended to every chunk | `src/rag/chunker.py` |
-| **Chunk Size / Overlap** | `max_chars = 650`, `overlap_chars = 100` | `src/rag/chunker.py` |
-| **Vector Index (PostgreSQL)** | `pgvector` HNSW index (`USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`) | `scripts/init_db.sql` |
-| **Distance Metric** | Cosine distance (`<=>`, converted to similarity `1 - distance`), with exact NumPy cosine fallback on SQLite | `src/rag/retriever.py` |
+| **Offline / Demo Fallback** | `DeterministicHashEmbedder` (384-dim Blake2b unigram+bigram hashing via `USE_HASH_EMBEDDER=true`); lexical branch of Hybrid RRF provides semantic-free keyword/entity retrieval in 512 MB cloud deployments | `src/rag/embeddings.py`, `src/rag/retriever.py`, `Dockerfile.demo` |
+| **Chunking & Versioning** | Markdown `##` section-aware splitting (`max_chars=650`, `overlap_chars=100`, parent `# Title` prepended) with `effective_date`, `superseded_by`, and default `is_active = TRUE` filtering | `src/rag/chunker.py`, `src/rag/retriever.py` |
+| **Dense Index (PostgreSQL)** | `pgvector` HNSW index (`USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64)`, cosine `<=>`) | `scripts/init_db.sql` |
+| **Lexical Index (PostgreSQL)** | Generated `tsvector` column (`content_tsv`) with GIN index (`idx_document_chunks_tsv`) scored via `ts_rank_cd` | `scripts/init_db.sql`, `src/rag/retriever.py` |
+| **Fusion & Optional Reranker** | **Reciprocal Rank Fusion (`RRF`, `k = 60`)** over dense + lexical top candidates (`FULL OUTER JOIN` on Postgres, NumPy cosine + title-weighted lexical on SQLite), plus optional `reranker` hook (disabled by default for Render 512 MB budget) | `src/rag/retriever.py` |
 | **Database Versions** | **PostgreSQL 16** (`pgvector/pgvector:pg16` in local Docker Compose) and **PostgreSQL 17** (Supabase Free cloud demo); SQLite fallback for `make dev` / unit tests | `docker-compose.yml`, `scripts/init_db.sql` |
 
 ### Tabular ML, Explainability & Non-Destructive Drift Monitoring (`src/ml/`, `src/api/disruption_state.py`)
 - **Leakage-free features (`src/ml/features.py`):** Engineered features combine carrier mode, port congestion, weather risk, supplier reliability/lead time, and warehouse utilization without leaking post-delivery outcomes.
-- **Per-prediction explainability (`src/ml/predict.py`):** Every `/api/v1/predict` and `/api/v1/simulate` call computes exact `TreeSHAP` log-odds contributions so operators see *why* a shipment is flagged (`+1.24 Port congestion`, `+1.21 Sea × port congestion`).
-- **Non-destructive Disruption Replay (`src/api/disruption_state.py`):** Applying a shock scenario (`east_asia_typhoon`, `us_west_port_strike`, `red_sea_reroute`, `peak_season_surge`) overlays perturbations in memory over `GET /api/v1/shipments`, `GET /api/v1/warehouses`, and `GET /api/v1/model/health` without mutating the seeded database.
+- **Per-prediction explainability (`src/ml/predict.py`):** Every `/api/v1/predict` and `/api/v1/simulate` call computes exact `TreeSHAP` log-odds contributions so operators see *why* a shipment is flagged.
+- **Non-destructive Disruption Replay (`src/api/disruption_state.py`):** Applying a shock scenario (`east_asia_typhoon` / *East Asia Typhoon Surge*, `us_west_port_strike` / *US-West Port Labor Disruption*, `red_sea_reroute` / *Maritime Corridor Chokepoint*, `peak_season_surge` / *Q4 Peak Capacity Crunch*) overlays perturbations in memory over `/shipments`, `/warehouses`, and `/model/health` without mutating the seeded database.
 - **Live Feature Drift (`GET /api/v1/model/health`):** Computes 10-bin Population Stability Index (PSI) and mean shifts comparing baseline database distributions against live (or shocked) telemetry (`< 0.10` nominal, `0.10–0.25` watch, `>= 0.25` drift detected / retrain trigger).
-- **Synthetic DGP & Leakage Audit (`data/generator.py`, `src/ml/evaluate.py`):** Labels are sampled as `Bernoulli(sigmoid(logit))` over port congestion, `sea * port_congestion`, weather risk (seasonal winter/monsoon bump), supplier reliability, carrier on-time rate, warehouse utilization, corridor distance (with `N(1.0, 0.08)` noise), log-normal weight, and air-mode offset; shipping cost adds `N(1.0, 0.06)` market variance. `promised_delivery_date` and `actual_delivery_date` are generated strictly after `is_delayed` and excluded from `FEATURE_COLUMNS`. Running `uv run python -m scripts.evaluate_ml_and_drift` verifies Majority, LogisticRegression, and XGBoost across both stratified 80/20 and temporal 80/20 (`order_date >= 2025-07-12`) splits with Brier + 10-bin ECE calibration diagnostics, and shows why localized single-hub shocks (`us_west_port_strike`, global `max_psi=0.0744`, Brier `0.0816 -> 0.1218`) warrant slice-level drift monitoring alongside global PSI (`peak_season_surge`, `max_psi=2.6115`).
+- **Synthetic DGP, Non-Linear Regimes & Held-Out Leakage Audit (`data/generator.py`, `src/ml/evaluate.py`, `scripts/evaluate_ml_and_drift.py`):** Labels are sampled as `Bernoulli(sigmoid(logit))` via the shared `compute_structural_delay_logit()` function combining continuous baseline drivers with non-linear regime thresholds (Sea × port congestion Red-Alert cliff, compound port + storm closure cliff, `>= 86%` hub overflow × heavy cargo gridlock, Air freight port-bypass vs. severe-weather ground-stop cliff, Q4 peak partner crunch, and partner failure cascade). `promised_delivery_date` and `actual_delivery_date` are generated strictly after `is_delayed` and excluded from `FEATURE_COLUMNS`. Running `uv run python -m scripts.evaluate_ml_and_drift` verifies Majority, LogisticRegression, and XGBoost across stratified 80/20 and temporal 80/20 (`order_date >= 2025-07-12`) splits — XGBoost beats LogisticRegression across every metric on both splits (`0.9369` vs. `0.9083` stratified ROC-AUC; `0.9420` vs. `0.8953` temporal ROC-AUC) — and evaluates disruption Brier/ECE strictly on the held-out stratified 20% test split (`n = 500`, baseline Brier `0.0917`, baseline ECE `0.0345`, zero train-set leakage).
 
 ---
 
 ## 4. Human-in-the-Loop Action Writeback & Public Demo Threat Model
 
-When an operator clicks **Stage Reroute** in the Entity Inspector:
+When an operator clicks **Stage Reroute** in the Entity Inspector (or triggers an agent-initiated reroute via LangGraph `interrupt()`):
 
 1. The client sends only `shipment_id` and target mode/carrier (`POST /api/v1/proposals`).
 2. The backend re-executes `execute_scenario_simulation` deterministically on the server so clients cannot spoof cost deltas, risk deltas, or SOP approval tiers (`auto_approved`, `regional_ops_manager`, `vp_supply_chain`).
-3. The persisted row enters the **Approval Ledger** (`reroute_proposals`) as `pending`. Approvers record `approved` or `rejected` with reviewer attribution, optional notes, and a UTC timestamp (`PATCH /api/v1/proposals/{id}`).
+3. The persisted row enters the **Approval Ledger** (`reroute_proposals`) as `pending`. Approvers record `approved` or `rejected` with reviewer attribution, optional notes, and a UTC timestamp (`PATCH /api/v1/proposals/{id}` or `POST /api/v1/chat/resume` for paused LangGraph threads).
 
 ### Public Demo Write-Endpoint Hardening (`src/api/rate_limit.py`, `src/api/routes/proposals.py`)
 - **Sliding-Window Rate Limiting:** All state-mutating endpoints (`POST /api/v1/proposals`, `PATCH /api/v1/proposals/{id}`, `POST /api/v1/disruptions/apply`, `POST /api/v1/disruptions/reset`) enforce a per-client-IP, per-route sliding window (default `30 req / 60s`, configurable via `WRITE_RATE_LIMIT_REQUESTS` and `WRITE_RATE_LIMIT_WINDOW_SECONDS`), returning `429 Too Many Requests` with a `Retry-After` header.
@@ -123,8 +124,10 @@ Instead of requiring third-party map tiles or API keys, the Control Tower render
 | `/api/v1/model/info` | `GET` | Active model version, feature columns, and logged training metrics |
 | `/api/v1/model/health` | `GET` | Live Population Stability Index (PSI) feature drift diagnostics and telemetry |
 | `/api/v1/chat` | `POST` | Run the LangGraph copilot and return answer, SQL, citations, and tool trace |
-| `/api/v1/chat/stream` | `POST` | Stream live LangGraph tool steps, SQL, citations, and answer chunks over SSE |
+| `/api/v1/chat/stream` | `POST` | Stream live LangGraph tool steps, SQL, citations, HITL interrupts, and answer chunks over SSE |
+| `/api/v1/chat/resume` | `POST` | Resume a paused LangGraph `interrupt()` thread after operator approval or rejection |
 | `/api/v1/simulate` | `POST` | Compare baseline vs. alternative carrier/mode cost, delay risk, and SOP approval tier |
+| `/api/v1/optimize` | `POST` | Solve constrained multi-shipment portfolio reallocation via `scipy.optimize.milp` (HiGHS) |
 | `/api/v1/proposals` | `GET` / `POST` | List or create persisted reroute proposals (rate-limited write) |
 | `/api/v1/proposals/{id}` | `PATCH` | Approve or reject a pending proposal with atomic `409 Conflict` guard (rate-limited) |
 | `/api/v1/disruptions` | `GET` | List disruption scenario presets and active shock overlay state |
@@ -134,10 +137,11 @@ Instead of requiring third-party map tiles or API keys, the Control Tower render
 | `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
 | `/api/v1/warehouses` | `GET` | Read-only warehouse capacity utilization, shipment counts, and congestion aggregates |
 
-### FastMCP Tools
+### FastMCP Tools (Read-Only DB Boundary)
 | Tool | Backed by | Description |
 | :--- | :--- | :--- |
-| `query_supply_chain_sql` | `sqlglot` + `readonly_user` | Runs sanitized read-only `SELECT` queries over the supply chain schema |
-| `search_supply_chain_docs` | `pgvector` HNSW cosine search | Retrieves ranked SLA/SOP/playbook excerpts with exact source filenames |
+| `query_supply_chain_sql` | `sqlglot` + bounded retry + `readonly_user` | Runs sanitized read-only `SELECT` queries over the supply chain schema |
+| `search_supply_chain_docs` | Hybrid `pgvector` HNSW + `tsvector` GIN RRF (`readonly_user`) | Retrieves active-version SLA/SOP/playbook excerpts with exact source filenames |
 | `predict_shipment_delay` | XGBoost + TreeSHAP | Predicts delay probability, risk tier, and top-5 SHAP factors |
-| `simulate_scenario` | Cost model + XGBoost | Evaluates a carrier or transport-mode switch and assigns the SOP approval tier |
+| `simulate_scenario` | Cost model + XGBoost (`readonly_user`) | Evaluates a carrier or transport-mode switch and assigns the SOP approval tier |
+| `optimize_reroute_portfolio` | `scipy.optimize.milp` (HiGHS) + XGBoost (`readonly_user`) | Solves joint multi-shipment reallocation under budget, carrier, and `<= 90%` hub caps |
