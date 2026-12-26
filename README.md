@@ -10,7 +10,7 @@
 
 > **Live Demo:** [ai-supply-chain-copilot.vercel.app](https://ai-supply-chain-copilot.vercel.app) *(React 19 Control Tower on Vercel Hobby · FastAPI + XGBoost/TreeSHAP + HiGHS MILP in zero-cost `DEMO_MODE` on Render Free · PostgreSQL 17 + `pgvector` on Supabase Free — allow ~30s on the first API call if the free container is waking from sleep)*
 
-**Problem:** Supply chain operations teams juggle fragmented ERP shipment tables, opaque delay forecasts, and unstructured SLA/SOP playbooks when ports congest or typhoons hit. **AI Supply Chain Copilot** unifies explainable tabular delay prediction (**XGBoost + TreeSHAP + live PSI drift**), constrained multi-shipment rerouting (**HiGHS MILP**), deterministic What-If staging with a persistent **Human-in-the-Loop Approval Ledger**, hybrid **`pgvector` + `tsvector` RRF** policy retrieval, and a **guardrailed LangGraph + FastMCP copilot** behind a single React 19 Operations Control Tower.
+**Problem:** Supply chain operations teams juggle fragmented ERP shipment tables, opaque delay forecasts, live external hazards, and unstructured SLA/SOP playbooks when ports congest or typhoons hit. **AI Supply Chain Copilot** unifies explainable tabular delay prediction (**XGBoost + TreeSHAP + live PSI drift**), **Live World Mode** (free keyless **GDACS**, **Open-Meteo Marine**, **GDELT**, and **IMF PortWatch** global signals with clickable TreeSHAP provenance), constrained multi-shipment rerouting (**HiGHS MILP**), deterministic What-If staging with a persistent **Human-in-the-Loop Approval Ledger**, hybrid **`pgvector` + `tsvector` RRF** policy retrieval, and a **guardrailed LangGraph + FastMCP copilot** behind a single React 19 Operations Control Tower.
 
 ---
 
@@ -23,8 +23,8 @@
 
 | Module | Key Capabilities |
 | :--- | :--- |
-| **Control Tower (`Overview`)** | 4-metric KPI ribbon, severity filters, **Disruption Scenario Injector** (`East Asia Typhoon Surge` [`east_asia_typhoon`], `US-West Port Labor Disruption` [`us_west_port_strike`], `Maritime Corridor Chokepoint` [`red_sea_reroute`], `Q4 Peak Capacity Crunch` [`peak_season_surge`]), live **Model Health & PSI Drift** popover, offline `d3-geo`/`world-atlas` corridor map with clickable hub cross-filtering, and sortable TanStack Table exception queue. |
-| **Entity Inspector & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP attribution bars, debounced **Custom Stress-Test** sliders (`POST /api/v1/predict`), 3-column **Reroute Trade-off Matrix** (`POST /api/v1/simulate`) with persistent staging (`POST /api/v1/proposals`), and one-click Copilot escalation. |
+| **Control Tower (`Overview`)** | 4-metric KPI ribbon, severity filters, **Disruption Scenario Injector** (**Live World Mode** [`live_world`] backed by GDACS/Open-Meteo/GDELT/IMF PortWatch with `FRESH`/`CACHED`/`STALE` telemetry + 4 synthetic presets: `East Asia Typhoon Surge`, `US-West Port Labor Disruption`, `Maritime Corridor Chokepoint`, `Q4 Peak Capacity Crunch`), live **Model Health & PSI Drift** popover, offline `d3-geo`/`world-atlas` corridor map with Live World hazard rings & clickable hub cross-filtering, and sortable TanStack Table exception queue. |
+| **Entity Inspector & Decision Console** | Docked right inspector showing linked entities (`Supplier -> Hub`), live XGBoost delay probability, top-5 TreeSHAP attribution bars with **clickable Live World `source_url` provenance links**, debounced **Custom Stress-Test** sliders (`POST /api/v1/predict`), 3-column **Reroute Trade-off Matrix** (`POST /api/v1/simulate`) with persistent staging (`POST /api/v1/proposals`), and one-click Copilot escalation. |
 | **Approval Ledger (`Approvals`)** | Persistent human-in-the-loop queue (`reroute_proposals`) with status filters, reviewer attribution, decision notes, and atomic `PATCH /api/v1/proposals/{id}` sign-off (`409 Conflict` on stale/concurrent updates). |
 | **Hub Network (`Warehouses`)** | Network hub load summary, Recharts utilization bar chart (`85%` Alert / `90%` Overflow thresholds), and per-hub delay/congestion/divert cards. |
 | **Copilot Assistant & Logic Audit (`Copilot`)** | Slide-over drawer and full workspace tab (labeled *AIP Assist* in UI) streaming SSE `status`, `tool_result`, `token`, `approval_required`, and `done` events from `POST /api/v1/chat/stream` with explicit Demo Mode badge when running without an attached LLM, docked `Tool Trace`, verified `Read-Only SQL`, and `RAG Citations`. |
@@ -54,31 +54,38 @@ flowchart TB
     subgraph Gateway["FastAPI Gateway (:8000 / Render Free 512 MB)"]
         RL["Sliding-Window Rate Limiter\n(429 + Retry-After on writes)"]
         ML["XGBoost + TreeSHAP\n+ Live PSI Drift (/model/health)"]
-        Shock["In-Memory Disruption Overlay\n(4 shock presets, non-destructive)"]
+        Shock["Non-Destructive Overlay Engine\n(Live World Mode + 4 shock presets)"]
         Ledger["Approval Ledger API\n(atomic WHERE status='pending' -> 409)"]
         Agent["LangGraph StateGraph + interrupt()\n(Ollama qwen2.5:7b / OpenAI / Demo Router · SSE)"]
     end
 
+    subgraph Ingestion["Decoupled Scheduled Ingestion (.github/workflows/ingest-signals.yml · 3h cron)"]
+        Feeds["Keyless Global Feeds\nGDACS · Open-Meteo Marine · GDELT · IMF PortWatch"]
+        Worker["scripts/ingest_live_signals.py\n(async httpx + Pydantic v2 -> upsert)"]
+    end
+
     subgraph MCP["FastMCP Trust Boundary (:8001 SSE or in-process — ZERO RW DB creds)"]
-        Guard["Layer 1: sqlglot AST Guardrail\n(SELECT-only, 5-table allowlist, LIMIT<=500)"]
-        Tools["5 Pydantic v2 Tools\nquery_sql · search_docs · predict · simulate · optimize_portfolio"]
+        Guard["Layer 1: sqlglot AST Guardrail\n(SELECT-only, 7-table allowlist, LIMIT<=500)"]
+        Tools["6 Pydantic v2 Tools\nquery_sql · search_docs · predict · simulate · optimize_portfolio · live_signals"]
     end
 
     subgraph Storage["Data & Experiment Layer"]
-        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user (SELECT-only, read_only=on, 5s timeout)\nRelational tables + Hybrid RAG\n(pgvector HNSW m=16,ef=64 + tsvector GIN -> RRF k=60)")]
-        RW[("PostgreSQL RW / SQLite local\nreroute_proposals ledger + ingestion writes")]
+        RO[("PostgreSQL 16 (Docker) / 17 (Supabase)\nLayer 2: readonly_user (SELECT-only, read_only=on, 5s timeout)\nRelational + live_world_signals + Hybrid RAG\n(pgvector HNSW m=16,ef=64 + tsvector GIN -> RRF k=60)")]
+        RW[("PostgreSQL RW / SQLite local\nreroute_proposals ledger + signal/doc ingestion writes")]
         MLflow["MLflow Tracking (:5000)"]
     end
 
     React --> Gateway
     Streamlit --> Gateway
+    Feeds --> Worker --> RW
     RL --> Ledger --> RW
     RL --> Shock
+    Shock -->|"GET /signals/live (RO <10ms)"| RO
     Shock --> ML
     ML --> MLflow
     Agent --> Tools
     Tools --> Guard --> RO
-    Tools -->|"search_docs / simulate / optimize (RO)"| RO
+    Tools -->|"search_docs / simulate / optimize / live_signals (RO)"| RO
     Tools --> ML
 ```
 
@@ -158,7 +165,8 @@ DEMO_MODE=true USE_HASH_EMBEDDER=true DATABASE_URL=sqlite:///local_dev.db READON
 
 ## Design and guardrails
 
-- **Two-layer read-only SQL & zero-write MCP boundary:** Layer 1 (`src/mcp_server/sql_guardrail.py`) validates every query via `sqlglot` AST (single `SELECT`, blocks DDL/DML and unsafe functions like `pg_sleep`/`dblink`/`pg_read_file`, 5-table allowlist, default `LIMIT 50` / cap `500`). Layer 2 (`scripts/init_db.sql`, `src/core/db.py`) executes all MCP database reads (`query_supply_chain_sql`, `search_supply_chain_docs`, `simulate_scenario`, `optimize_reroute_portfolio`) strictly via PostgreSQL `readonly_user` (`SELECT`-only, `default_transaction_read_only = on`, `statement_timeout = '5000ms'`; SQLite uses `PRAGMA query_only = ON`). In `docker-compose.yml`, the `mcp_server` container receives **only** read-only credentials (`READONLY_DB_USER` / `READONLY_DB_PASSWORD`).
+- **Two-layer read-only SQL & zero-write MCP boundary:** Layer 1 (`src/mcp_server/sql_guardrail.py`) validates every query via `sqlglot` AST (single `SELECT`, blocks DDL/DML and unsafe functions like `pg_sleep`/`dblink`/`pg_read_file`, 7-table allowlist including `live_world_signals`, default `LIMIT 50` / cap `500`). Layer 2 (`scripts/init_db.sql`, `src/core/db.py`) executes all MCP database reads (`query_supply_chain_sql`, `search_supply_chain_docs`, `simulate_scenario`, `optimize_reroute_portfolio`, `get_live_world_signals`) strictly via PostgreSQL `readonly_user` (`SELECT`-only, `default_transaction_read_only = on`, `statement_timeout = '5000ms'`; SQLite uses `PRAGMA query_only = ON`). In `docker-compose.yml`, the `mcp_server` container receives **only** read-only credentials (`READONLY_DB_USER` / `READONLY_DB_PASSWORD`).
+- **Decoupled Live World Mode (`src/signals/`, `scripts/ingest_live_signals.py`, `.github/workflows/ingest-signals.yml`):** A scheduled 3-hour GitHub Actions worker ingests 4 free, keyless feeds (**GDACS** UN/EU disasters, **Open-Meteo Marine + Forecast** at offshore hub anchorages, **GDELT 2.0 DOC** port strikes gated by trusted-domain allowlist + `> 2.5σ` `timelinevol` spike, and **IMF PortWatch** chokepoint `> 15%` 7d vs 90d transit drops) into `live_world_signals` with per-source freshness watermarks (`FRESH`/`CACHED`/`STALE`). User-facing FastAPI handlers (`GET /api/v1/signals/live`, `POST /api/v1/disruptions/apply` with `preset_id="live_world"`) read strictly from Postgres/SQLite in `< 10 ms` with zero external HTTP calls, projecting deterministic Haversine distance-decay feature deltas and clickable `source_url` provenance directly into XGBoost/TreeSHAP.
 - **Hybrid RAG with document versioning (`src/rag/`, `scripts/init_db.sql`):** Markdown documents (`data/docs/`) are chunked along `##` headings (`max_chars=650`, `overlap_chars=100`, parent `# Title` preserved) with versioning metadata (`effective_date`, `superseded_by`, `is_active = TRUE` filter by default).
   - **PostgreSQL:** dense `pgvector` HNSW cosine search (`sentence-transformers/all-MiniLM-L6-v2` 384-dim, `m=16`, `ef_construction=64`, `<=>`) fused with PostgreSQL `tsvector` GIN full-text search (`ts_rank_cd`) via **Reciprocal Rank Fusion (`k=60`)**.
   - **SQLite / `DEMO_MODE` degradation:** when `USE_HASH_EMBEDDER=true` (Render Free 512 MB budget without PyTorch), the deterministic hash embedder provides zero-RAM dense vectors while the **lexical branch of Hybrid RRF** (`tsvector` on Supabase Postgres / title-weighted token scoring on SQLite) carries exact keyword & entity relevance.
@@ -202,7 +210,7 @@ Requires `uv` and Node.js 20+. Bootstraps SQLite + XGBoost and launches FastAPI 
 ## API and MCP surface
 
 <details>
-<summary><strong>Click to expand all 17 FastAPI routes, 5 FastMCP tools, and local dev commands</strong></summary>
+<summary><strong>Click to expand all 18 FastAPI routes, 6 FastMCP tools, and local dev commands</strong></summary>
 
 ### FastAPI Gateway (`src/api/`)
 | Endpoint | Method | Purpose |
@@ -219,8 +227,9 @@ Requires `uv` and Node.js 20+. Bootstraps SQLite + XGBoost and launches FastAPI 
 | `/api/v1/proposals` | `GET` / `POST` | List or create persisted reroute proposals (rate-limited) |
 | `/api/v1/proposals/{id}` | `PATCH` | Approve or reject a pending proposal with atomic `409` concurrency guard (rate-limited) |
 | `/api/v1/disruptions` | `GET` | List disruption scenario presets and active shock overlay state |
-| `/api/v1/disruptions/apply` | `POST` | Activate a non-destructive disruption scenario overlay (rate-limited) |
+| `/api/v1/disruptions/apply` | `POST` | Activate a static disruption preset or Live World Mode (`preset_id="live_world"`, rate-limited) |
 | `/api/v1/disruptions/reset` | `POST` | Clear the active disruption overlay and restore baseline telemetry (rate-limited) |
+| `/api/v1/signals/live` | `GET` | Read cached Live World signals (`gdacs`, `open_meteo`, `gdelt`, `portwatch`) & freshness telemetry (`< 10 ms` read-only) |
 | `/api/v1/shipments` | `GET` | Read-only shipment summaries with origin country & destination hub metadata |
 | `/api/v1/carriers` | `GET` | Read-only carrier catalog for What-If simulation controls |
 | `/api/v1/warehouses` | `GET` | Read-only warehouse capacity utilization, shipment counts, and congestion aggregates |
@@ -231,6 +240,7 @@ Requires `uv` and Node.js 20+. Bootstraps SQLite + XGBoost and launches FastAPI 
 - `predict_shipment_delay` (XGBoost + TreeSHAP)
 - `simulate_scenario` (Cost model + XGBoost + SOP tiering, `readonly_user`)
 - `optimize_reroute_portfolio` (Constrained HiGHS MILP under budget, carrier, and `<= 90%` hub caps, `readonly_user`)
+- `get_live_world_signals` (Cached GDACS, Open-Meteo Marine, GDELT, and IMF PortWatch signals + freshness watermarks, `readonly_user`)
 
 ### Local Verification Commands
 ```bash
@@ -252,15 +262,16 @@ cd frontend && npm run test:e2e                                # Playwright Chro
 
 ```text
 AI-Supply-Chain-Copilot/
-├── .github/workflows/       # ci.yml (backend, frontend, E2E) & keep-warm.yml (Supabase)
+├── .github/workflows/       # ci.yml (backend, frontend, E2E), ingest-signals.yml (3h Live World), keep-warm.yml
 ├── docs/                    # ARCHITECTURE.md, DEMO_SHOTLIST.md, images/
-├── scripts/                 # init_db.sql (PG16 + pgvector HNSW + tsvector), bootstrap.py, dev.sh
+├── scripts/                 # init_db.sql (PG16 + pgvector HNSW + tsvector), bootstrap.py, ingest_live_signals.py, dev.sh
 ├── data/                    # generator.py (seed=42) & aligned SLA/SOP playbooks
 ├── src/
 │   ├── core/                # Pydantic Settings v2, logging, tracing, DB engines & schema
+│   ├── signals/             # Live World Mode: 4 async keyless fetchers, Haversine overlay, DB repo & freshness
 │   ├── rag/                 # Versioned Markdown chunker (650/100), embeddings, hybrid RRF retriever
 │   ├── ml/                  # Leakage-free features, XGBoost + MLflow, TreeSHAP, calibration eval
-│   ├── mcp_server/          # FastMCP server, 5 Pydantic tools, sqlglot AST guardrail, HiGHS MILP
+│   ├── mcp_server/          # FastMCP server, 6 Pydantic tools, sqlglot AST guardrail, HiGHS MILP
 │   ├── agent/               # LangGraph StateGraph + interrupt() HITL, SSE streaming, Ollama/OpenAI/Demo
 │   └── api/                 # FastAPI gateway, sliding-window rate limiter, routes
 ├── frontend/                # Primary React 19 + TS Control Tower (Vite, Tailwind v4, E2E)
