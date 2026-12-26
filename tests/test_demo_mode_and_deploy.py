@@ -71,7 +71,7 @@ def demo_env(tmp_path_factory: pytest.TempPathFactory):
 def test_demo_copilot_runs_real_sql_rag_simulation_and_sql_guardrail(demo_env) -> None:
     client, sample_id = demo_env
 
-    # 1. SQL analytics query
+    # 1. SQL analytics query (raw count)
     res_sql = client.post(
         "/api/v1/chat",
         json={"message": "Which top 3 suppliers have the most delayed shipments?"},
@@ -80,6 +80,21 @@ def test_demo_copilot_runs_real_sql_rag_simulation_and_sql_guardrail(demo_env) -
     body_sql = res_sql.json()
     assert "query_supply_chain_sql" in body_sql["tools_invoked"]
     assert body_sql["sql_executed"] and body_sql["sql_executed"].upper().startswith("SELECT")
+    assert "NULLS FIRST" not in body_sql["sql_executed"].upper()
+
+    # 1b. SQL analytics query (true delay rate with volume threshold)
+    res_rate = client.post(
+        "/api/v1/chat",
+        json={"message": "Which suppliers have the highest delay rate?"},
+    )
+    assert res_rate.status_code == 200
+    body_rate = res_rate.json()
+    sql_rate = (body_rate["sql_executed"] or "").upper()
+    assert "DELAY_RATE_PCT" in sql_rate
+    assert "AVG(" in sql_rate
+    assert "HAVING COUNT(" in sql_rate
+    assert "ORDER BY DELAY_RATE_PCT DESC" in sql_rate
+    assert "NULLS FIRST" not in sql_rate
 
     # 2. Shipment escalation (simulation + RAG policy lookup)
     res_shp = client.post(
