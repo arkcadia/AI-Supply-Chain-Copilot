@@ -304,6 +304,70 @@ def estimate_shipping_cost(
     return round(float(max(raw_cost, 50.0)), 2)
 
 
+def compute_structural_delay_logit(
+    *,
+    port_congestion: np.ndarray,
+    weather_risk: np.ndarray,
+    supplier_reliability: np.ndarray,
+    carrier_on_time: np.ndarray,
+    warehouse_utilization: np.ndarray,
+    distance_km: np.ndarray,
+    weight_kg: np.ndarray,
+    carrier_mode: np.ndarray,
+    order_month: np.ndarray,
+) -> np.ndarray:
+    """Compute structural delay log-odds combining base risk drivers and non-linear regime cliffs.
+
+    Shared by both ``generate_shipments`` and ``scripts.evaluate_ml_and_drift`` so synthetic
+    ground-truth generation and shock calibration diagnostics stay strictly aligned.
+    """
+    is_sea = (carrier_mode == "Sea").astype(float)
+    is_air = (carrier_mode == "Air").astype(float)
+    is_peak_q4 = np.isin(order_month, [10, 11, 12]).astype(float)
+
+    # 1. Continuous baseline drivers (moderate linear base)
+    linear_core = (
+        -5.45
+        + 1.75 * port_congestion
+        + 1.45 * weather_risk
+        + 2.65 * (1.0 - supplier_reliability)
+        + 2.25 * (1.0 - carrier_on_time)
+        + 0.40 * (distance_km / 10000.0)
+        + 0.20 * np.log1p(weight_kg / 1000.0)
+        - 0.35 * is_air
+    )
+
+    # 2. Non-linear supply-chain thresholds & multi-way operating regime interactions
+    sea_congestion_cliff = 2.85 * ((is_sea > 0.5) & (port_congestion >= 0.58)).astype(float)
+    compound_port_storm = 3.15 * ((port_congestion >= 0.52) & (weather_risk >= 0.50)).astype(float)
+    hub_overflow_cliff = 2.75 * ((warehouse_utilization >= 86.0) & (weight_kg >= 750.0)).astype(
+        float
+    )
+    fast_track_clearance = -1.65 * (
+        (warehouse_utilization < 77.0) & (port_congestion < 0.48)
+    ).astype(float)
+    air_port_bypass = -2.65 * ((is_air > 0.5) & (port_congestion >= 0.50)).astype(float)
+    air_storm_groundstop = 3.65 * ((is_air > 0.5) & (weather_risk >= 0.62)).astype(float)
+    q4_partner_crunch = 2.55 * (
+        (is_peak_q4 > 0.5) & (supplier_reliability < 0.85) & (is_air < 0.5)
+    ).astype(float)
+    partner_failure_cascade = 2.65 * (
+        (supplier_reliability < 0.78) & (carrier_on_time < 0.80)
+    ).astype(float)
+
+    return (
+        linear_core
+        + sea_congestion_cliff
+        + compound_port_storm
+        + hub_overflow_cliff
+        + fast_track_clearance
+        + air_port_bypass
+        + air_storm_groundstop
+        + q4_partner_crunch
+        + partner_failure_cascade
+    )
+
+
 def generate_suppliers() -> pd.DataFrame:
     """Return the deterministic suppliers reference table."""
     return pd.DataFrame(SUPPLIER_SPECS)
@@ -406,22 +470,21 @@ def generate_shipments(
         ]
     )
 
-    # Engineered delay probability model (strong, realistic signal targeting ~0.84-0.88 ROC-AUC)
+    # Engineered delay probability model with non-linear regime thresholds (zero target leakage)
     sup_rel = sup_rows["reliability_score"].to_numpy(dtype=float)
     car_ot = car_rows["on_time_rate"].to_numpy(dtype=float)
     sup_lead = sup_rows["avg_lead_time_days"].to_numpy(dtype=float)
 
-    logit = (
-        -7.55
-        + 4.40 * port_congestion
-        + 2.70 * (port_congestion * is_sea)
-        + 3.10 * weather_risk
-        + 5.60 * (1.0 - sup_rel)
-        + 4.40 * (1.0 - car_ot)
-        + 1.45 * np.clip((wh_util - 72.0) / 25.0, 0.0, 1.0)
-        + 0.65 * (distances / 10000.0)
-        + 0.35 * np.log1p(weights / 1000.0)
-        - 0.85 * is_air
+    logit = compute_structural_delay_logit(
+        port_congestion=port_congestion,
+        weather_risk=weather_risk,
+        supplier_reliability=sup_rel,
+        carrier_on_time=car_ot,
+        warehouse_utilization=wh_util,
+        distance_km=distances,
+        weight_kg=weights,
+        carrier_mode=mode_series,
+        order_month=months,
     )
     delay_prob = 1.0 / (1.0 + np.exp(-logit))
     is_delayed = rng.random(n_rows) < delay_prob
