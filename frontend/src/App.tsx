@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ChevronRight,
+  Globe,
   Maximize2,
   RefreshCw,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
   useCarriers,
   useDisruptions,
   useHealth,
+  useLiveSignals,
   useModelHealth,
   useModelInfo,
   useProposals,
@@ -55,6 +57,7 @@ export function App() {
   const warehousesQuery = useWarehouses();
   const proposalsQuery = useProposals();
   const disruptionsQuery = useDisruptions();
+  const liveSignalsQuery = useLiveSignals();
   const applyDisruptionMutation = useApplyDisruption();
   const resetDisruptionMutation = useResetDisruption();
 
@@ -141,7 +144,8 @@ export function App() {
     modelQuery.isFetching ||
     modelHealthQuery.isFetching ||
     proposalsQuery.isFetching ||
-    disruptionsQuery.isFetching;
+    disruptionsQuery.isFetching ||
+    liveSignalsQuery.isFetching;
 
   const activeError =
     activeTab === 'warehouses'
@@ -253,6 +257,7 @@ export function App() {
           <div className="flex items-center gap-2 shrink-0">
             <DisruptionControl
               disruptions={disruptionsQuery.data}
+              liveSignals={liveSignalsQuery.data}
               isBusy={
                 applyDisruptionMutation.isPending || resetDisruptionMutation.isPending
               }
@@ -292,6 +297,7 @@ export function App() {
                 void warehousesQuery.refetch();
                 void proposalsQuery.refetch();
                 void disruptionsQuery.refetch();
+                void liveSignalsQuery.refetch();
               }}
               className="ui-btn inline-flex items-center gap-1.5 px-2 h-7 rounded-[3px] border border-line bg-panel hover:bg-elevated text-[11px] text-muted hover:text-ink cursor-pointer"
             >
@@ -301,14 +307,33 @@ export function App() {
           </div>
         </header>
 
-        {/* Active Disruption Replay Banner */}
+        {/* Active Disruption Replay / Live World Banner */}
         {disruptionsQuery.data?.active_preset && (
-          <div className="px-4 py-1.5 bg-warn/12 border-b border-warn/40 text-xs text-warn flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div
+            className={`px-4 py-1.5 border-b text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+              disruptionsQuery.data.mode === 'live_world'
+                ? 'bg-brand-soft border-brand/40 text-brand-text'
+                : 'bg-warn/12 border-warn/40 text-warn'
+            }`}
+          >
             <div className="flex items-center gap-2 min-w-0">
-              <Zap className="w-3.5 h-3.5 shrink-0" />
+              {disruptionsQuery.data.mode === 'live_world' ? (
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+              )}
               <span className="font-mono text-[10px] font-semibold uppercase tracking-wider shrink-0">
-                Disruption Replay Active
+                {disruptionsQuery.data.mode === 'live_world'
+                  ? 'Live World Mode Active'
+                  : 'Disruption Replay Active'}
               </span>
+              {disruptionsQuery.data.mode === 'live_world' && (
+                <span className="font-mono text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] bg-panel border border-brand/40 text-ink shrink-0">
+                  {liveSignalsQuery.data?.overall_freshness ??
+                    disruptionsQuery.data.live_freshness ??
+                    'CACHED'}
+                </span>
+              )}
               <span className="text-ink font-medium truncate">
                 {disruptionsQuery.data.active_preset.name}
               </span>
@@ -320,7 +345,7 @@ export function App() {
               type="button"
               disabled={resetDisruptionMutation.isPending}
               onClick={() => resetDisruptionMutation.mutate()}
-              className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] bg-panel border border-warn/45 text-[11px] text-ink hover:bg-elevated shrink-0 cursor-pointer"
+              className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] bg-panel border border-line text-[11px] text-ink hover:bg-elevated shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
               Reset Baseline
@@ -458,6 +483,8 @@ export function App() {
                   onSelectShipment={setSelectedShipmentId}
                   selectedWarehouseId={selectedWarehouseId}
                   onSelectWarehouse={setSelectedWarehouseId}
+                  liveSignals={liveSignalsQuery.data?.signals}
+                  liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
                 />
                 <ShipmentTable
                   shipments={filteredShipments}

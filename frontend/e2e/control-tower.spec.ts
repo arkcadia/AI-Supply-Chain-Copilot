@@ -109,6 +109,74 @@ async function mockControlTowerApi(page: Page) {
     },
   ];
 
+  const MOCK_LIVE_SIGNALS = {
+    overall_freshness: 'CACHED',
+    active_count: 2,
+    as_of_utc: '2026-04-12T12:00:00+00:00',
+    signals: [
+      {
+        signal_id: 'gdacs-tc-1001124',
+        source: 'gdacs',
+        hazard_type: 'cyclone',
+        title: 'Tropical Cyclone Krathon (East China Sea Approach)',
+        severity: 0.95,
+        lat: 24.6,
+        lon: 122.4,
+        blast_radius_km: 850,
+        affected_chokepoint_id: null,
+        observed_at: '2026-04-12T06:00:00+00:00',
+        expires_at: '2026-05-12T06:00:00+00:00',
+        source_url: 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124',
+        raw_metrics: { alert_level: 'RED' },
+      },
+      {
+        signal_id: 'gdelt-wh003-strike',
+        source: 'gdelt',
+        hazard_type: 'port_strike',
+        title: 'Los Angeles Gateway DC: Port of Los Angeles terminal labor slowdown',
+        severity: 0.92,
+        lat: 33.7701,
+        lon: -118.2437,
+        blast_radius_km: 200,
+        affected_chokepoint_id: null,
+        observed_at: '2026-04-12T09:45:00+00:00',
+        expires_at: '2026-05-12T09:45:00+00:00',
+        source_url: 'https://www.reuters.com/world/us/port-los-angeles-terminal-slowdown/',
+        raw_metrics: { timeline_zscore: 12.4 },
+      },
+    ],
+    sources: [
+      {
+        source: 'gdacs',
+        freshness: 'CACHED',
+        last_status: 'degraded',
+        last_success_at: '2026-04-12T12:00:00+00:00',
+        last_attempt_at: '2026-04-12T12:00:00+00:00',
+        records_ingested: 1,
+        active_signals: 1,
+        error_message: null,
+      },
+      {
+        source: 'gdelt',
+        freshness: 'CACHED',
+        last_status: 'degraded',
+        last_success_at: '2026-04-12T12:00:00+00:00',
+        last_attempt_at: '2026-04-12T12:00:00+00:00',
+        records_ingested: 1,
+        active_signals: 1,
+        error_message: null,
+      },
+    ],
+  };
+
+  await page.route('**/api/v1/signals/live**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(MOCK_LIVE_SIGNALS),
+    });
+  });
+
   await page.route('**/api/v1/disruptions**', async (route) => {
     const url = route.request().url();
     if (url.endsWith('/apply')) {
@@ -117,14 +185,32 @@ async function mockControlTowerApi(page: Page) {
     } else if (url.endsWith('/reset')) {
       activeDisruptionId = null;
     }
-    const active = presets.find((p) => p.preset_id === activeDisruptionId) ?? null;
+    const isLiveWorld = activeDisruptionId === 'live_world';
+    const active = isLiveWorld
+      ? {
+          preset_id: 'live_world',
+          name: 'Live World Mode',
+          severity: 'high',
+          description:
+            'Real-world GDACS, Open-Meteo Marine, GDELT & IMF PortWatch telemetry (2 active signals · CACHED).',
+          port_congestion_delta: 0,
+          weather_risk_delta: 0,
+          warehouse_util_delta: 0,
+          target_countries: [],
+          target_warehouses: [],
+          target_modes: [],
+        }
+      : presets.find((p) => p.preset_id === activeDisruptionId) ?? null;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
+        mode: isLiveWorld ? 'live_world' : active ? 'preset' : 'baseline',
         active_preset_id: activeDisruptionId,
         active_preset: active,
         activated_at_utc: active ? '2026-12-13T12:00:00+00:00' : null,
+        live_signal_count: isLiveWorld ? 2 : 0,
+        live_freshness: isLiveWorld ? 'CACHED' : 'EMPTY',
         presets,
       }),
     });
@@ -186,10 +272,34 @@ async function mockControlTowerApi(page: Page) {
   });
 
   await page.route('**/api/v1/shipments**', async (route) => {
+    const payload =
+      activeDisruptionId === 'live_world'
+        ? MOCK_SHIPMENTS.map((s) =>
+            s.shipment_id === 'SHP-00055'
+              ? {
+                  ...s,
+                  weather_risk_index: 0.96,
+                  live_signal_provenance: [
+                    {
+                      signal_id: 'gdacs-tc-1001124',
+                      source: 'gdacs',
+                      hazard_type: 'cyclone',
+                      title: 'Tropical Cyclone Krathon (East China Sea Approach)',
+                      severity: 0.95,
+                      source_url: 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124',
+                      feature_target: 'weather_risk_index',
+                      delta: 0.24,
+                      distance_km: 195.2,
+                    },
+                  ],
+                }
+              : s
+          )
+        : MOCK_SHIPMENTS;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(MOCK_SHIPMENTS),
+      body: JSON.stringify(payload),
     });
   });
 
@@ -441,5 +551,27 @@ test.describe('Control Tower E2E Workflows', () => {
     await page.getByRole('button', { name: /Reset Baseline/i }).click();
     await expect(page.getByText('Disruption Replay Active')).toHaveCount(0);
     await expect(page.getByText('PSI OK')).toBeVisible();
+  });
+
+  test('activates Live World Mode, renders map hazard rings and clickable TreeSHAP provenance', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'Disruption scenario injector' }).click();
+    await page.getByRole('button', { name: /Live World Mode/i }).click();
+
+    await expect(page.getByText('Live World Mode Active')).toBeVisible();
+    await expect(page.getByText('2 LIVE HAZARDS')).toBeVisible();
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(2);
+
+    const provLink = page.locator('[data-signal-provenance="true"]').first();
+    await expect(provLink).toBeVisible();
+    await expect(provLink).toHaveAttribute(
+      'href',
+      'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124'
+    );
+
+    await page.getByRole('button', { name: /Reset Baseline/i }).click();
+    await expect(page.getByText('Live World Mode Active')).toHaveCount(0);
+    await expect(page.locator('[data-signal-hit="true"]')).toHaveCount(0);
   });
 });

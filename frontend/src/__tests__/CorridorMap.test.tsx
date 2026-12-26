@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ShipmentSummary, WarehouseSummary } from '../api/types';
+import type { LiveWorldSignal, ShipmentSummary, WarehouseSummary } from '../api/types';
 import { CorridorMap } from '../components/map/CorridorMap';
 
 const SHIPMENTS: ShipmentSummary[] = [
@@ -77,5 +77,51 @@ describe('CorridorMap hub cross-filtering', () => {
 
     await user.click(screen.getByRole('button', { name: /Filter by Los Angeles \(WH-003\)/i }));
     expect(onSelectWarehouse).toHaveBeenLastCalledWith(null);
+  });
+
+  it('renders Live World hazard rings only when liveWorldActive is true', () => {
+    const signals: LiveWorldSignal[] = [
+      {
+        signal_id: 'gdacs-tc-1',
+        source: 'gdacs',
+        hazard_type: 'cyclone',
+        title: 'Tropical Cyclone Krathon',
+        severity: 0.95,
+        lat: 24.6,
+        lon: 122.4,
+        blast_radius_km: 850,
+        affected_chokepoint_id: null,
+        observed_at: '2026-04-12T06:00:00Z',
+        expires_at: '2026-05-12T06:00:00Z',
+        source_url: 'https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124',
+        raw_metrics: { alert_level: 'RED' },
+      },
+    ];
+
+    const { container, rerender } = render(
+      <CorridorMap
+        shipments={SHIPMENTS}
+        warehouses={WAREHOUSES}
+        selectedShipmentId="SHP-00055"
+        onSelectShipment={vi.fn()}
+        liveSignals={signals}
+        liveWorldActive={false}
+      />
+    );
+    expect(container.querySelector('[data-live-signals-layer="true"]')).toBeNull();
+
+    rerender(
+      <CorridorMap
+        shipments={SHIPMENTS}
+        warehouses={WAREHOUSES}
+        selectedShipmentId="SHP-00055"
+        onSelectShipment={vi.fn()}
+        liveSignals={signals}
+        liveWorldActive={true}
+      />
+    );
+    expect(screen.getByText('1 LIVE HAZARDS')).toBeInTheDocument();
+    expect(container.querySelector('[data-live-signals-layer="true"]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-signal-hit="true"]')).toHaveLength(1);
   });
 });

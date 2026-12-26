@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
+  Globe,
   Loader2,
   RotateCcw,
   ShieldCheck,
@@ -567,6 +569,49 @@ export function ShipmentInspector({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Live World Mode External Provenance Links */}
+        {shipment.live_signal_provenance && shipment.live_signal_provenance.length > 0 && (
+          <div className="pt-2.5 mt-2.5 border-t border-line-subtle space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-brand-text">
+                <Globe className="w-3 h-3 shrink-0" />
+                Live World Signal Provenance
+              </span>
+              <span className="font-mono text-[9px] text-muted uppercase">
+                Verified sources
+              </span>
+            </div>
+            <div className="space-y-1">
+              {shipment.live_signal_provenance.map((prov) => (
+                <a
+                  key={`${prov.signal_id}-${prov.feature_target}`}
+                  href={prov.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-signal-provenance="true"
+                  className="ui-btn flex items-center justify-between gap-2 px-2 py-1.5 rounded-[2px] bg-well border border-line hover:border-brand text-[11px]"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[9px] font-semibold uppercase px-1 py-0.5 rounded-[2px] bg-panel border border-line text-ink shrink-0">
+                      {prov.source.replace('_', '-')}
+                    </span>
+                    <span className="text-ink truncate">{prov.title}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px] tabular-nums">
+                    <span className="text-risk">
+                      +{prov.delta.toFixed(2)} {formatFeatureLabel(prov.feature_target)}
+                    </span>
+                    <ExternalLink className="w-3 h-3 text-muted" />
+                  </div>
+                </a>
+              ))}
+            </div>
+            <div className="text-[9px] font-mono text-muted">
+              Attribution: GDACS (UN/EU) · Open-Meteo · GDELT · IMF PortWatch
+            </div>
           </div>
         )}
       </div>

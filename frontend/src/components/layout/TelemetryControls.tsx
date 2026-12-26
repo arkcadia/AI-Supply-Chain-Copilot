@@ -2,17 +2,36 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Database,
+  Globe,
   RotateCcw,
   Zap,
 } from 'lucide-react';
 import type {
   DisruptionState,
+  FreshnessState,
+  LiveSignalsSnapshot,
   ModelHealthResponse,
   ModelInfoResponse,
+  SignalSource,
 } from '../../api/types';
+
+const SOURCE_LABELS: Record<SignalSource, string> = {
+  gdacs: 'GDACS',
+  open_meteo: 'Open-Meteo',
+  gdelt: 'GDELT',
+  portwatch: 'PortWatch',
+};
+
+function freshnessTone(state?: FreshnessState | string): string {
+  if (state === 'FRESH') return 'bg-ok/12 text-ok border-ok/35';
+  if (state === 'CACHED') return 'bg-brand-soft text-brand-text border-brand/35';
+  if (state === 'STALE') return 'bg-warn/12 text-warn border-warn/35';
+  return 'bg-well text-muted border-line';
+}
 
 interface DisruptionControlProps {
   disruptions?: DisruptionState;
+  liveSignals?: LiveSignalsSnapshot;
   isBusy: boolean;
   onApply: (presetId: string) => void;
   onReset: () => void;
@@ -20,6 +39,7 @@ interface DisruptionControlProps {
 
 export function DisruptionControl({
   disruptions,
+  liveSignals,
   isBusy,
   onApply,
   onReset,
@@ -40,6 +60,10 @@ export function DisruptionControl({
 
   const active = disruptions?.active_preset ?? null;
   const presets = disruptions?.presets ?? [];
+  const isLiveWorldActive =
+    disruptions?.mode === 'live_world' || active?.preset_id === 'live_world';
+  const liveCount = liveSignals?.active_count ?? disruptions?.live_signal_count ?? 0;
+  const liveFreshness = liveSignals?.overall_freshness ?? disruptions?.live_freshness ?? 'CACHED';
 
   return (
     <div ref={rootRef} className="relative">
@@ -49,16 +73,28 @@ export function DisruptionControl({
         aria-expanded={open}
         aria-label="Disruption scenario injector"
         className={`ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border text-[11px] font-medium cursor-pointer ${
-          active
-            ? 'border-warn/60 bg-warn/15 text-warn'
-            : 'border-line bg-panel hover:bg-elevated text-muted hover:text-ink'
+          isLiveWorldActive
+            ? 'border-brand/60 bg-brand-soft text-brand-text'
+            : active
+              ? 'border-warn/60 bg-warn/15 text-warn'
+              : 'border-line bg-panel hover:bg-elevated text-muted hover:text-ink'
         }`}
       >
-        <Zap className="w-3 h-3 shrink-0" />
+        {isLiveWorldActive ? (
+          <Globe className="w-3 h-3 shrink-0" />
+        ) : (
+          <Zap className="w-3 h-3 shrink-0" />
+        )}
         <span className="hidden lg:inline">
-          {active ? `Shock: ${active.name}` : 'Disruption Replay'}
+          {isLiveWorldActive
+            ? `Live World (${liveCount})`
+            : active
+              ? `Shock: ${active.name}`
+              : 'Disruption Replay'}
         </span>
-        <span className="lg:hidden">{active ? 'Shock' : 'Replay'}</span>
+        <span className="lg:hidden">
+          {isLiveWorldActive ? 'Live' : active ? 'Shock' : 'Replay'}
+        </span>
       </button>
 
       {open && (
@@ -73,7 +109,7 @@ export function DisruptionControl({
                 Disruption Scenario Injector
               </div>
               <div className="text-[11px] text-muted">
-                Non-destructive shock overlay over live risk scores
+                Live World global feeds or synthetic shock presets
               </div>
             </div>
             {active && (
@@ -92,7 +128,67 @@ export function DisruptionControl({
             )}
           </div>
 
-          <div className="p-2.5 space-y-1.5 max-h-80 overflow-y-auto">
+          <div className="p-2.5 space-y-2 max-h-96 overflow-y-auto">
+            {/* Live World Mode Real-World Global Feeds Toggle */}
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => {
+                if (isLiveWorldActive) {
+                  onReset();
+                } else {
+                  onApply('live_world');
+                }
+                setOpen(false);
+              }}
+              className={`ui-btn w-full text-left p-2.5 rounded-[3px] border space-y-1.5 cursor-pointer disabled:opacity-50 ${
+                isLiveWorldActive
+                  ? 'bg-brand-soft border-brand/60'
+                  : 'bg-well border-line hover:border-brand'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                  <Globe className="w-3.5 h-3.5 text-brand-text shrink-0" />
+                  Live World Mode
+                </span>
+                <div className="flex items-center gap-1">
+                  <span
+                    className={`font-mono text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border ${freshnessTone(
+                      liveFreshness
+                    )}`}
+                  >
+                    {liveFreshness}
+                  </span>
+                  {isLiveWorldActive && (
+                    <span className="font-mono text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border bg-ok/12 text-ok border-ok/35">
+                      ACTIVE
+                    </span>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted leading-snug">
+                Project real-world GDACS disasters, Open-Meteo marine storms, GDELT port strikes,
+                and IMF PortWatch chokepoint drops ({liveCount} active signals).
+              </p>
+              {liveSignals && liveSignals.sources.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  {liveSignals.sources.map((src) => (
+                    <span
+                      key={src.source}
+                      className="font-mono text-[9px] px-1.5 py-0.5 rounded-[2px] bg-panel border border-line text-muted tabular-nums"
+                    >
+                      {SOURCE_LABELS[src.source]} {src.active_signals}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </button>
+
+            <div className="pt-1 text-[9px] font-mono font-semibold uppercase tracking-wider text-muted px-0.5">
+              Synthetic Scenario Presets
+            </div>
+
             {presets.map((preset) => {
               const isSelected = active?.preset_id === preset.preset_id;
               return (

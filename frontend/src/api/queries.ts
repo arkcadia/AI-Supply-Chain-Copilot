@@ -81,7 +81,12 @@ export function useWarehouses() {
 
 export function useDelayPrediction(shipment: ShipmentSummary | null) {
   return useQuery({
-    queryKey: ['predict', shipment?.shipment_id],
+    queryKey: [
+      'predict',
+      shipment?.shipment_id,
+      shipment?.port_congestion_index,
+      shipment?.weather_risk_index,
+    ],
     queryFn: () => apiClient.predict(shipmentToFeatures(shipment!)),
     enabled: Boolean(shipment),
     staleTime: 5 * 60_000,
@@ -177,12 +182,22 @@ export function useDisruptions() {
   });
 }
 
+export function useLiveSignals() {
+  return useQuery({
+    queryKey: ['live-signals'],
+    queryFn: () => apiClient.getLiveSignals(),
+    staleTime: 60_000,
+    retry: 1,
+  });
+}
+
 export function useApplyDisruption() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (presetId: string) => apiClient.applyDisruption(presetId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      void queryClient.invalidateQueries({ queryKey: ['live-signals'] });
       void queryClient.invalidateQueries({ queryKey: ['shipments'] });
       void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
       void queryClient.invalidateQueries({ queryKey: ['predict'] });
@@ -197,6 +212,7 @@ export function useResetDisruption() {
     mutationFn: () => apiClient.resetDisruption(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['disruptions'] });
+      void queryClient.invalidateQueries({ queryKey: ['live-signals'] });
       void queryClient.invalidateQueries({ queryKey: ['shipments'] });
       void queryClient.invalidateQueries({ queryKey: ['warehouses'] });
       void queryClient.invalidateQueries({ queryKey: ['predict'] });

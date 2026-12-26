@@ -7,12 +7,14 @@ import type {
   DelayPrediction,
   DisruptionState,
   HealthResponse,
+  LiveSignalsSnapshot,
   ModelHealthResponse,
   ModelInfoResponse,
   ProposalStatus,
   RerouteProposal,
   ShipmentFeatures,
   ShipmentSummary,
+  SignalSource,
   SimulateScenarioInput,
   SimulationResult,
   ToolTraceItem,
@@ -245,5 +247,9 @@ export const apiClient = {
     return request<DisruptionState>('/api/v1/disruptions/reset', {
       method: 'POST',
     });
+  },
+  getLiveSignals(source?: SignalSource): Promise<LiveSignalsSnapshot> {
+    const query = source ? `?source=${encodeURIComponent(source)}` : '';
+    return request<LiveSignalsSnapshot>(`/api/v1/signals/live${query}`);
   },
 };
