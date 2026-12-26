@@ -7,6 +7,7 @@ import {
   Warehouse,
 } from 'lucide-react';
 import type { HealthResponse, ModelInfoResponse } from '../../api/types';
+import { BrandLogo } from './BrandLogo';
 
 export type NavTab = 'overview' | 'warehouses' | 'approvals' | 'copilot';
 export type RiskFilter = 'all' | 'high' | 'medium' | 'low';
@@ -84,35 +85,15 @@ export function Sidebar({
       className="w-12 shrink-0 bg-sidebar border-r border-line flex flex-col items-center justify-between py-2 select-none"
     >
       <div className="flex flex-col items-center gap-2 w-full">
-        {/* Geometric Ontology Mark */}
+        {/* Reroute Switch Brand Mark */}
         <button
           type="button"
           onClick={() => onSelectTab('overview')}
-          title="AIP Supply Chain Ontology"
-          aria-label="AIP Supply Chain Ontology"
-          className="w-9 h-9 rounded-[3px] flex items-center justify-center text-ink hover:bg-elevated cursor-pointer"
+          title="AI Supply Chain Copilot — Control Tower"
+          aria-label="Supply Chain Control Tower"
+          className="w-9 h-9 rounded-[4px] flex items-center justify-center text-ink hover:bg-elevated cursor-pointer"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle
-              cx="12"
-              cy="9"
-              r="5.5"
-              stroke="currentColor"
-              strokeWidth="1.9"
-            />
-            <path
-              d="M5.5 18.5L12 15.8L18.5 18.5"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="square"
-            />
-          </svg>
+          <BrandLogo className="w-[20px] h-[20px]" />
         </button>
 
         <div className="w-6 h-px bg-line my-0.5" />
