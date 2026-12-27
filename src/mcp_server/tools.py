@@ -168,29 +168,31 @@ def _determine_approval_and_recommendation(
     alt_mode: str,
 ) -> tuple[str, str]:
     risk_reduction = -prob_delta
+    risk_reduction_pp = risk_reduction * 100.0
     if risk_reduction <= 0.01:
         return (
             "not_recommended",
             f"Switching to {alt_carrier_name} ({alt_mode}) does not materially reduce delay risk "
-            f"(delta {prob_delta:+.1%}) with cost change {cost_delta:+,.2f} USD.",
+            f"(delta {prob_delta * 100.0:+.1f} pp) with cost change {cost_delta:+,.2f} USD.",
         )
 
     if cost_delta <= 5000.0 and risk_reduction >= 0.20:
         return (
             "auto_approved",
             f"Auto-approved per Expedite SOP: switching to {alt_carrier_name} ({alt_mode}) "
-            f"cuts delay risk by {risk_reduction:.1%} for {cost_delta:+,.2f} USD.",
+            f"cuts delay risk by {risk_reduction_pp:.1f} pp for {cost_delta:+,.2f} USD.",
         )
     if cost_delta <= 15000.0:
         return (
             "regional_ops_manager",
             f"Requires Regional Operations Manager approval: switching to {alt_carrier_name} "
-            f"({alt_mode}) reduces delay risk by {risk_reduction:.1%} at {cost_delta:+,.2f} USD.",
+            f"({alt_mode}) reduces delay risk by {risk_reduction_pp:.1f} pp "
+            f"at {cost_delta:+,.2f} USD.",
         )
     return (
         "vp_supply_chain",
         f"Requires VP of Supply Chain approval: switching to {alt_carrier_name} ({alt_mode}) "
-        f"reduces delay risk by {risk_reduction:.1%} at {cost_delta:+,.2f} USD; "
+        f"reduces delay risk by {risk_reduction_pp:.1f} pp at {cost_delta:+,.2f} USD; "
         "consider a partial split-lot expedite.",
     )
 

@@ -30,14 +30,14 @@ def _builtin_cached_signals(now: datetime) -> list[LiveWorldSignal]:
             signal_id=make_signal_id("gdacs", "TC-1001124"),
             source="gdacs",
             hazard_type="cyclone",
-            title="Tropical Cyclone Krathon (East China Sea Approach)",
+            title="East China Sea Tropical Cyclone Advisory (Replay Snapshot)",
             severity=0.95,
             lat=24.6,
             lon=122.4,
             blast_radius_km=850.0,
             affected_chokepoint_id=None,
             observed_at=now - timedelta(hours=2),
-            expires_at=now + timedelta(days=30),
+            expires_at=now + timedelta(hours=72),
             source_url="https://www.gdacs.org/report.aspx?eventtype=TC&eventid=1001124",
             raw_metrics={
                 "alert_level": "RED",
@@ -45,6 +45,7 @@ def _builtin_cached_signals(now: datetime) -> list[LiveWorldSignal]:
                 "country": "Taiwan, China",
                 "alert_score": 2.4,
                 "attribution": "GDACS (UN/EU)",
+                "snapshot_mode": "fallback_fixture",
             },
         ),
         LiveWorldSignal(
@@ -105,16 +106,18 @@ def _builtin_cached_signals(now: datetime) -> list[LiveWorldSignal]:
             blast_radius_km=200.0,
             affected_chokepoint_id=None,
             observed_at=now,
-            expires_at=now + timedelta(days=30),
+            expires_at=now + timedelta(hours=48),
             source_url=(
                 "https://www.reuters.com/world/us/"
                 "port-los-angeles-terminal-slowdown-container-dwell-2026-04-12/"
             ),
             raw_metrics={
                 "warehouse_id": "WH-003",
-                "timeline_zscore": 73.76,
+                "timeline_zscore": 6.4,
+                "baseline_ratio": "8.2x 7d avg",
                 "trusted_article_count": 2,
                 "lead_domain": "reuters.com",
+                "snapshot_mode": "fallback_fixture",
             },
         ),
         LiveWorldSignal(
@@ -209,16 +212,20 @@ def load_fixture_signals(
         parse_portwatch_features(_load_json(target_dir / "portwatch_sample.json"), now=current)
     )
 
-    # Extend expires_at for cached offline demo snapshots so local builds stay inspectable
+    # Keep realistic short TTLs per hazard type (48h for news spikes, 72h for storms)
+    # unless explicitly overridden by caller.
     if ttl_days > 0:
         extended: list[LiveWorldSignal] = []
-        floor_expiry = current + timedelta(days=ttl_days)
         for sig in signals:
+            max_window = timedelta(hours=48) if sig.source == "gdelt" else timedelta(days=ttl_days)
+            raw_with_tag = dict(sig.raw_metrics)
+            raw_with_tag.setdefault("snapshot_mode", "fallback_fixture")
             extended.append(
                 sig.model_copy(
                     update={
                         "observed_at": current,
-                        "expires_at": max(sig.expires_at, floor_expiry),
+                        "expires_at": current + max_window,
+                        "raw_metrics": raw_with_tag,
                     }
                 )
             )

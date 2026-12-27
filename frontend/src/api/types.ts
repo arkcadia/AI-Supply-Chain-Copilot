@@ -48,6 +48,12 @@ export interface ShipmentSummary {
   warehouse_name: string;
   warehouse_region?: string;
   warehouse_capacity_utilization_pct: number;
+  baseline_weather_risk_index?: number;
+  baseline_port_congestion_index?: number;
+  weather_risk_delta?: number;
+  port_congestion_delta?: number;
+  delay_probability?: number;
+  risk_tier?: RiskTier;
   live_signal_provenance?: SignalProvenance[];
 }
 
@@ -121,6 +127,8 @@ export interface WarehouseSummary {
   name: string;
   region: string;
   capacity_utilization_pct: number;
+  baseline_capacity_utilization_pct?: number;
+  max_capacity_slots?: number;
   total_shipments: number;
   delayed_shipments: number;
   avg_port_congestion: number;

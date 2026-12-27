@@ -134,8 +134,15 @@ export function App() {
   );
 
   const peakWarehouse = warehouses[0];
-  const delayedInSample = useMemo(
-    () => shipments.filter((s) => s.is_delayed).length,
+  const atRiskInQueue = counts.high + counts.medium;
+  const hazardShiftedCount = useMemo(
+    () =>
+      shipments.filter(
+        (s) =>
+          (s.weather_risk_delta ?? 0) > 0.005 ||
+          (s.port_congestion_delta ?? 0) > 0.005 ||
+          (s.live_signal_provenance?.length ?? 0) > 0
+      ).length,
     [shipments]
   );
   const redAlertShipments = useMemo(
@@ -175,7 +182,7 @@ export function App() {
           ? 'Hub Network'
           : activeTab === 'approvals'
             ? 'Approval Ledger'
-            : 'AIP Assist';
+            : 'Copilot';
 
   const filterChips: Array<{
     id: RiskFilter;
@@ -183,7 +190,7 @@ export function App() {
     count: number;
     dot?: string;
   }> = [
-    { id: 'all', label: 'All Objects', count: counts.all },
+    { id: 'all', label: 'All Shipments', count: counts.all },
     { id: 'high', label: 'Critical', count: counts.high, dot: 'bg-risk' },
     { id: 'medium', label: 'Elevated', count: counts.medium, dot: 'bg-warn' },
     { id: 'low', label: 'Nominal', count: counts.low, dot: 'bg-ok' },
@@ -209,13 +216,13 @@ export function App() {
       <main className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
         {/* Top Workspace Bar */}
         <header className="h-10 px-3.5 border-b border-line bg-sidebar flex items-center justify-between gap-3 shrink-0">
-          {/* Left: Ontology Breadcrumb */}
+          {/* Left: Workspace Breadcrumb */}
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-mono text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-[2px] bg-brand-soft text-brand-text border border-brand/30 shrink-0">
-              AIP
+              SC-OPS
             </span>
             <span className="text-[11px] font-medium text-muted hidden sm:inline">
-              Supply Chain Ontology
+              Supply Chain Ops
             </span>
             <ChevronRight className="w-3 h-3 text-muted/60 hidden sm:inline shrink-0" />
             <h1 className="text-xs font-semibold tracking-tight text-ink truncate">
@@ -285,11 +292,12 @@ export function App() {
 
             <ModelHealthControl
               isHealthy={isHealthy}
+              isConnecting={healthQuery.isPending}
               modelInfo={modelQuery.data}
               modelHealth={modelHealthQuery.data}
             />
 
-            {isCustomized && (
+            {isCustomized && (activeTab === 'overview' || activeTab === 'events') && (
               <button
                 type="button"
                 onClick={resetLayout}
@@ -313,7 +321,7 @@ export function App() {
                 }`}
               >
                 <Sparkles className="w-3 h-3 text-aip" />
-                <span className="hidden sm:inline">AIP Assist</span>
+                <span className="hidden sm:inline">Copilot</span>
               </button>
             )}
 
@@ -389,7 +397,7 @@ export function App() {
           <div className="px-4 py-2 bg-risk/15 border-b border-risk/40 text-xs text-risk flex items-center gap-2 shrink-0">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Ontology gateway unreachable ({activeError.message}). Run{' '}
+              API gateway unreachable ({activeError.message}). Run{' '}
               <code className="font-mono px-1 py-0.5 rounded-[2px] bg-well border border-line text-ink">
                 make run-api
               </code>{' '}
@@ -434,7 +442,7 @@ export function App() {
               <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
-                    Congested Corridors
+                    High-Risk Shipments
                   </div>
                   <div className="mt-0.5 flex items-baseline gap-2">
                     <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
@@ -451,16 +459,22 @@ export function App() {
               <div className="px-4 py-2.5 min-w-0 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-muted truncate">
-                    Delayed Shipments
+                    At-Risk Queue
                   </div>
                   <div className="mt-0.5 flex items-baseline gap-2">
                     <span className="text-lg font-semibold tracking-tight font-mono tabular-nums text-ink">
-                      {delayedInSample}
+                      {atRiskInQueue}
                     </span>
                     <span className="text-[11px] text-muted font-mono tabular-nums truncate">
-                      {shipments.length > 0
-                        ? `${((delayedInSample / shipments.length) * 100).toFixed(0)}% of ${shipments.length}`
-                        : '—'}
+                      {hazardShiftedCount > 0 ? (
+                        <span className="text-warn font-semibold">
+                          +{hazardShiftedCount} hazard-shifted
+                        </span>
+                      ) : shipments.length > 0 ? (
+                        `${((atRiskInQueue / shipments.length) * 100).toFixed(0)}% of ${shipments.length}`
+                      ) : (
+                        '—'
+                      )}
                     </span>
                   </div>
                 </div>
@@ -533,6 +547,7 @@ export function App() {
                     setFocusedEventId(signalId);
                     setActiveTab('events');
                   }}
+                  onOpenEventsTab={() => setActiveTab('events')}
                 />
                 <ResizeHandle
                   orientation="horizontal"
@@ -591,6 +606,7 @@ export function App() {
         {activeTab === 'events' && (
           <LiveEventsView
             snapshot={liveSignalsQuery.data}
+            shipments={shipments}
             warehouses={warehouses}
             isLoading={liveSignalsQuery.isLoading}
             liveWorldActive={disruptionsQuery.data?.mode === 'live_world'}
@@ -665,7 +681,7 @@ export function App() {
         )}
         <div
           role={aipDrawerOpen && activeTab !== 'copilot' ? 'dialog' : undefined}
-          aria-label={aipDrawerOpen && activeTab !== 'copilot' ? 'AIP Assist drawer' : undefined}
+          aria-label={aipDrawerOpen && activeTab !== 'copilot' ? 'Copilot drawer' : undefined}
           style={
             aipDrawerOpen && activeTab !== 'copilot'
               ? { width: `${layout.drawerWidthPx}px`, maxWidth: '94vw' }
@@ -682,7 +698,7 @@ export function App() {
           {aipDrawerOpen && activeTab !== 'copilot' && (
             <ResizeHandle
               orientation="vertical"
-              label="Resize AIP Assist drawer"
+              label="Resize Copilot drawer"
               onDelta={(deltaPx) =>
                 updateLayout((prev) => ({ drawerWidthPx: prev.drawerWidthPx - deltaPx }))
               }
@@ -694,7 +710,7 @@ export function App() {
             <div className="h-10 px-3.5 bg-sidebar border-b border-line flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
                 <Sparkles className="w-3.5 h-3.5 text-aip" />
-                <span>AIP Assist</span>
+                <span>Copilot</span>
                 <span className="font-mono text-[10px] text-muted font-normal">
                   · Live SSE
                 </span>
@@ -706,8 +722,8 @@ export function App() {
                     setAipDrawerOpen(false);
                     setActiveTab('copilot');
                   }}
-                  title="Expand to full AIP Assist view"
-                  aria-label="Expand to full AIP Assist view"
+                  title="Expand to full Copilot view"
+                  aria-label="Expand to full Copilot view"
                   className="ui-btn inline-flex items-center gap-1 px-2 h-6 rounded-[2px] text-[11px] text-muted hover:text-ink hover:bg-elevated cursor-pointer"
                 >
                   <Maximize2 className="w-3 h-3" />
@@ -716,8 +732,8 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setAipDrawerOpen(false)}
-                  title="Close AIP Assist drawer"
-                  aria-label="Close AIP Assist drawer"
+                  title="Close Copilot drawer"
+                  aria-label="Close Copilot drawer"
                   className="ui-btn w-6 h-6 rounded-[2px] flex items-center justify-center text-muted hover:text-ink hover:bg-elevated cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />

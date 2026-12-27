@@ -9,6 +9,7 @@ import {
 import type { ProposalStatus, RerouteProposal } from '../../api/types';
 import { useDecideProposal } from '../../api/queries';
 import { formatApprovalLevel } from '../../lib/geo';
+import { formatSignedUsd, formatUsd } from '../../lib/format';
 
 interface ProposalsViewProps {
   proposals: RerouteProposal[];
@@ -292,11 +293,10 @@ export function ProposalsView({
                       </div>
                       <div className="mt-1 font-mono tabular-nums text-ink">
                         <span className="font-semibold">
-                          {p.cost_delta_usd >= 0 ? '+$' : '-$'}
-                          {Math.abs(Math.round(p.cost_delta_usd)).toLocaleString()}
+                          {formatSignedUsd(p.cost_delta_usd)}
                         </span>{' '}
                         <span className="text-muted">
-                          (${Math.round(p.projected_cost_usd).toLocaleString()} total)
+                          ({formatUsd(p.projected_cost_usd)} total)
                         </span>
                       </div>
                     </div>

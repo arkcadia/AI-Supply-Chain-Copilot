@@ -1,4 +1,4 @@
-import type { ApprovalLevel, ShipmentSummary } from '../api/types';
+import type { ApprovalLevel, ShipmentSummary, TransportMode, WarehouseSummary } from '../api/types';
 
 export interface HubCoord {
   id: string;
@@ -133,6 +133,11 @@ export function formatApprovalLevel(level: ApprovalLevel): {
 }
 
 export function riskFromCongestion(s: ShipmentSummary): 'high' | 'medium' | 'low' {
+  if (typeof s.delay_probability === 'number') {
+    if (s.delay_probability >= 0.65) return 'high';
+    if (s.delay_probability >= 0.35) return 'medium';
+    return 'low';
+  }
   if (s.port_congestion_index >= 0.72 || (s.is_delayed && s.port_congestion_index >= 0.55)) {
     return 'high';
   }
@@ -140,4 +145,69 @@ export function riskFromCongestion(s: ShipmentSummary): 'high' | 'medium' | 'low
     return 'medium';
   }
   return 'low';
+}
+
+const EU_COUNTRIES = new Set(['Sweden', 'Germany', 'Netherlands', 'Poland']);
+const LAND_RAIL_CORRIDORS: ReadonlySet<string> = new Set([
+  // Intra-Europe overland & rail
+  'EU->EU-West',
+  'EU->EU-North',
+  // Trans-Eurasian rail (China -> Europe)
+  'China->EU-West',
+  'China->EU-North',
+  // North America overland (Mexico -> US)
+  'Mexico->US-West',
+  'Mexico->US-East',
+  // Intra-APAC mainland (China/Vietnam -> Singapore)
+  'China->APAC-South',
+  'Vietnam->APAC-South',
+]);
+
+/**
+ * Determine physically feasible transport modes for an origin -> destination hub lane.
+ * Transoceanic lanes (e.g. Brazil -> Los Angeles, Taiwan -> Rotterdam) restrict overland Rail/Road.
+ */
+export function getFeasibleModes(
+  supplierCountry: string | undefined,
+  warehouseRegion: string | undefined,
+  currentMode?: TransportMode
+): TransportMode[] {
+  const feasible = new Set<TransportMode>(['Sea', 'Air']);
+  if (currentMode) feasible.add(currentMode);
+
+  if (supplierCountry && warehouseRegion) {
+    const groupKey = EU_COUNTRIES.has(supplierCountry)
+      ? `EU->${warehouseRegion}`
+      : `${supplierCountry}->${warehouseRegion}`;
+    if (LAND_RAIL_CORRIDORS.has(groupKey)) {
+      feasible.add('Rail');
+      if (EU_COUNTRIES.has(supplierCountry) || supplierCountry === 'Mexico') {
+        feasible.add('Road');
+      }
+    }
+  }
+  return ['Sea', 'Air', 'Rail', 'Road'].filter((m): m is TransportMode =>
+    feasible.has(m as TransportMode)
+  );
+}
+
+/**
+ * Select a safe, non-congested (< 85% utilization) divert target warehouse dynamically
+ * so hubs never recommend diverting inbound freight into OVERFLOW or ALERT warehouses.
+ */
+export function selectSafeDivertTarget(
+  hub: WarehouseSummary,
+  allWarehouses: WarehouseSummary[]
+): { target: WarehouseSummary | null; isSameMacro: boolean } {
+  const macro = hub.region.split('-')[0];
+  const nominalCandidates = allWarehouses
+    .filter((w) => w.warehouse_id !== hub.warehouse_id && w.capacity_utilization_pct < 85)
+    .sort((a, b) => a.capacity_utilization_pct - b.capacity_utilization_pct);
+
+  const sameMacro = nominalCandidates.find((w) => w.region.split('-')[0] === macro);
+  if (sameMacro) return { target: sameMacro, isSameMacro: true };
+  if (nominalCandidates.length > 0) {
+    return { target: nominalCandidates[0], isSameMacro: false };
+  }
+  return { target: null, isSameMacro: false };
 }

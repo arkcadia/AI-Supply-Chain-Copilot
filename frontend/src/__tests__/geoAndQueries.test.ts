@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { shipmentToFeatures } from '../api/queries';
-import type { ShipmentSummary } from '../api/types';
+import type { ShipmentSummary, WarehouseSummary } from '../api/types';
+import { formatKg, formatKm, formatSignedUsd, formatUsd } from '../lib/format';
 import {
   COUNTRY_COORDS,
   WAREHOUSE_COORDS,
   formatApprovalLevel,
+  getFeasibleModes,
   resolveOriginCoords,
   resolveWarehouseId,
   riskFromCongestion,
+  selectSafeDivertTarget,
 } from '../lib/geo';
 
 const SAMPLE_SHIPMENT: ShipmentSummary = {
@@ -129,5 +132,68 @@ describe('geo & domain helpers', () => {
         is_delayed: false,
       })
     ).toBe('low');
+  });
+
+  it('restricts impossible overland modes on transoceanic lanes and allows them overland', () => {
+    expect(getFeasibleModes('Brazil', 'US-West', 'Sea')).toEqual(['Sea', 'Air']);
+    expect(getFeasibleModes('China', 'US-West', 'Sea')).toEqual(['Sea', 'Air']);
+    expect(getFeasibleModes('Germany', 'EU-West', 'Road')).toEqual(['Sea', 'Air', 'Rail', 'Road']);
+    expect(getFeasibleModes('China', 'EU-West', 'Sea')).toEqual(['Sea', 'Air', 'Rail']);
+  });
+
+  it('selects only safe (<85% load) divert targets and never diverts into OVERFLOW or ALERT hubs', () => {
+    const warehouses: WarehouseSummary[] = [
+      {
+        warehouse_id: 'WH-003',
+        name: 'Los Angeles Gateway DC',
+        region: 'US-West',
+        capacity_utilization_pct: 91.6,
+        total_shipments: 427,
+        delayed_shipments: 222,
+        avg_port_congestion: 0.53,
+      },
+      {
+        warehouse_id: 'WH-004',
+        name: 'Savannah Atlantic Hub',
+        region: 'US-East',
+        capacity_utilization_pct: 72.5,
+        total_shipments: 400,
+        delayed_shipments: 120,
+        avg_port_congestion: 0.41,
+      },
+      {
+        warehouse_id: 'WH-001',
+        name: 'Rotterdam EuroHub',
+        region: 'EU-West',
+        capacity_utilization_pct: 85.4,
+        total_shipments: 414,
+        delayed_shipments: 180,
+        avg_port_congestion: 0.48,
+      },
+      {
+        warehouse_id: 'WH-002',
+        name: 'Hamburg Port Distribution',
+        region: 'EU-North',
+        capacity_utilization_pct: 76.8,
+        total_shipments: 390,
+        delayed_shipments: 140,
+        avg_port_congestion: 0.44,
+      },
+    ];
+    const laDivert = selectSafeDivertTarget(warehouses[0], warehouses);
+    expect(laDivert.target?.warehouse_id).toBe('WH-004');
+    expect(laDivert.target!.capacity_utilization_pct).toBeLessThan(85);
+
+    const rotterdamDivert = selectSafeDivertTarget(warehouses[2], warehouses);
+    expect(rotterdamDivert.target?.warehouse_id).toBe('WH-002');
+    expect(rotterdamDivert.target!.capacity_utilization_pct).toBeLessThan(85);
+  });
+
+  it('enforces en-US number, currency, and unit formatting regardless of host locale', () => {
+    expect(formatUsd(12759)).toBe('$12,759');
+    expect(formatSignedUsd(7914)).toBe('+$7,914');
+    expect(formatSignedUsd(-1250)).toBe('-$1,250');
+    expect(formatKg(1344.2)).toBe('1,344 kg');
+    expect(formatKm(10200)).toBe('10,200 km');
   });
 });

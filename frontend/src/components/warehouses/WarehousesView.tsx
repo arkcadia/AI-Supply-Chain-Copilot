@@ -2,16 +2,17 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
+  Legend,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import type { WarehouseSummary } from '../../api/types';
-import { WAREHOUSE_COORDS } from '../../lib/geo';
+import { formatInt } from '../../lib/format';
+import { WAREHOUSE_COORDS, selectSafeDivertTarget } from '../../lib/geo';
 
 interface WarehousesViewProps {
   warehouses: WarehouseSummary[];
@@ -37,12 +38,21 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
     warehouses.length > 0
       ? warehouses.reduce((acc, w) => acc + w.capacity_utilization_pct, 0) / warehouses.length
       : 0;
+  const totalNetworkShipments = warehouses.reduce((acc, w) => acc + w.total_shipments, 0);
 
-  const chartData = warehouses.map((w) => ({
-    id: w.warehouse_id,
-    name: w.name,
-    util: w.capacity_utilization_pct,
-  }));
+  const chartData = warehouses.map((w) => {
+    const delayRatePct =
+      w.total_shipments > 0
+        ? Number(((w.delayed_shipments / w.total_shipments) * 100).toFixed(1))
+        : 0;
+    return {
+      id: w.warehouse_id,
+      shortName: WAREHOUSE_COORDS[w.warehouse_id]?.label ?? w.warehouse_id,
+      name: w.name,
+      util: Number(w.capacity_utilization_pct.toFixed(1)),
+      delayRate: delayRatePct,
+    };
+  });
 
   return (
     <div className="divide-y divide-line">
@@ -50,10 +60,15 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
       <section className="grid grid-cols-2 lg:grid-cols-4 bg-panel divide-y lg:divide-y-0 divide-x divide-line">
         <div className="px-4 py-2.5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Hub Objects
+            Distribution Hubs
           </div>
-          <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-ink">
-            {warehouses.length}
+          <div className="mt-0.5 flex items-baseline gap-2">
+            <span className="text-lg font-mono font-semibold tabular-nums text-ink">
+              {warehouses.length}
+            </span>
+            <span className="text-[10px] font-mono text-muted">
+              {formatInt(totalNetworkShipments)} all-time shipments
+            </span>
           </div>
         </div>
         <div className="px-4 py-2.5">
@@ -66,7 +81,7 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
         </div>
         <div className="px-4 py-2.5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Alert (85–89%)
+            Alert (85–89.9%)
           </div>
           <div className="mt-0.5 text-lg font-mono font-semibold tabular-nums text-warn">
             {alertCount}
@@ -82,12 +97,17 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
         </div>
       </section>
 
-      {/* Capacity Telemetry Chart */}
+      {/* Multi-Dimensional Telemetry Chart: Capacity Load vs. Historical Delay Rate */}
       <section className="bg-panel">
         <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
-            Hub Capacity Utilization Telemetry
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
+              Hub Capacity Utilization Telemetry
+            </h2>
+            <span className="font-mono text-[9px] uppercase px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted">
+              ALL-TIME DATASET · {formatInt(totalNetworkShipments)} SHIPMENTS
+            </span>
+          </div>
           <div className="flex items-center gap-4 text-[11px] font-mono text-muted">
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-[1px] bg-warn" />
@@ -100,19 +120,27 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
           </div>
         </div>
 
-        <div className="p-4 h-56 w-full">
+        <div className="p-4 h-60 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
               <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
               <XAxis
-                dataKey="id"
-                tick={{ fontSize: 11, fill: 'var(--text-ink)', fontFamily: 'JetBrains Mono, monospace' }}
+                dataKey="shortName"
+                tick={{
+                  fontSize: 11,
+                  fill: 'var(--text-ink)',
+                  fontFamily: 'JetBrains Mono, monospace',
+                }}
                 axisLine={{ stroke: 'var(--border-line)' }}
                 tickLine={false}
               />
               <YAxis
                 domain={[0, 100]}
-                tick={{ fontSize: 10, fill: 'var(--text-muted)', fontFamily: 'JetBrains Mono, monospace' }}
+                tick={{
+                  fontSize: 10,
+                  fill: 'var(--text-muted)',
+                  fontFamily: 'JetBrains Mono, monospace',
+                }}
                 axisLine={false}
                 tickLine={false}
                 unit="%"
@@ -128,28 +156,37 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
                   fontSize: '12px',
                   color: 'var(--text-ink)',
                 }}
-                formatter={(value: number) => [`${value.toFixed(1)}%`, 'Utilization']}
+                formatter={(value: number, name: string) => [
+                  `${value.toFixed(1)}%`,
+                  name === 'util' ? 'Capacity Load' : 'Historical Delay Rate',
+                ]}
               />
-              <Bar dataKey="util" radius={[2, 2, 0, 0]} barSize={32}>
-                {chartData.map((entry) => (
-                  <Cell
-                    key={entry.id}
-                    fill={
-                      entry.util >= 90
-                        ? 'var(--status-risk)'
-                        : entry.util >= 85
-                          ? 'var(--status-warn)'
-                          : 'var(--accent-brand)'
-                    }
-                  />
-                ))}
-              </Bar>
+              <Legend
+                wrapperStyle={{ fontSize: '11px', fontFamily: 'JetBrains Mono, monospace' }}
+                formatter={(val) =>
+                  val === 'util' ? 'Capacity Load (%)' : 'Historical Delay Rate (%)'
+                }
+              />
+              <Bar
+                dataKey="util"
+                name="util"
+                fill="var(--accent-brand)"
+                radius={[2, 2, 0, 0]}
+                barSize={24}
+              />
+              <Bar
+                dataKey="delayRate"
+                name="delayRate"
+                fill="var(--status-warn)"
+                radius={[2, 2, 0, 0]}
+                barSize={24}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </section>
 
-      {/* Hub Object Cards */}
+      {/* Hub Cards */}
       <section className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {warehouses.map((w) => {
           const isOverflow = w.capacity_utilization_pct >= 90;
@@ -165,7 +202,14 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
             w.total_shipments > 0
               ? ((w.delayed_shipments / w.total_shipments) * 100).toFixed(1)
               : '0.0';
-          const backup = WAREHOUSE_COORDS[w.warehouse_id]?.backupHub ?? 'Regional overflow pool';
+          const maxSlots =
+            w.max_capacity_slots ??
+            Math.max(
+              w.total_shipments,
+              Math.round(w.total_shipments / Math.max(w.capacity_utilization_pct / 100, 0.05))
+            );
+          const { target: safeTarget } = selectSafeDivertTarget(w, warehouses);
+          const needsDivert = isOverflow || isAmber;
 
           return (
             <article
@@ -208,19 +252,22 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
 
               <div className="grid grid-cols-3 divide-x divide-line border border-line rounded-[2px] bg-well py-2">
                 <div className="px-2.5">
-                  <div className="text-[10px] uppercase text-muted">Shipments</div>
+                  <div className="text-[10px] uppercase text-muted">Slots Used</div>
                   <div className="font-mono font-semibold mt-0.5 tabular-nums text-ink">
-                    {w.total_shipments}
+                    {formatInt(w.total_shipments)}{' '}
+                    <span className="text-[10px] font-normal text-muted">
+                      / {formatInt(maxSlots)}
+                    </span>
                   </div>
                 </div>
                 <div className="px-2.5">
-                  <div className="text-[10px] uppercase text-muted">Delayed</div>
+                  <div className="text-[10px] uppercase text-muted">Delay Rate</div>
                   <div className="font-mono font-semibold mt-0.5 tabular-nums text-risk">
                     {delayRate}%
                   </div>
                 </div>
                 <div className="px-2.5">
-                  <div className="text-[10px] uppercase text-muted">Avg Port</div>
+                  <div className="text-[10px] uppercase text-muted">Port Cong.</div>
                   <div className="font-mono font-semibold mt-0.5 tabular-nums text-ink">
                     {w.avg_port_congestion.toFixed(2)}
                   </div>
@@ -228,10 +275,32 @@ export function WarehousesView({ warehouses, isLoading }: WarehousesViewProps) {
               </div>
 
               <div className="flex items-center justify-between gap-2 text-[11px] text-muted pt-0.5">
-                <span className="truncate">
-                  Divert Target: <span className="text-ink font-medium">{backup}</span>
-                </span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-muted shrink-0" />
+                {needsDivert ? (
+                  safeTarget ? (
+                    <>
+                      <span className="truncate">
+                        Safe Divert:{' '}
+                        <span className="text-ink font-medium">
+                          {safeTarget.warehouse_id} {safeTarget.name} (
+                          {safeTarget.capacity_utilization_pct.toFixed(0)}%)
+                        </span>
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-warn shrink-0" />
+                    </>
+                  ) : (
+                    <span className="text-risk truncate">
+                      No nominal (&lt;85%) divert hub available — engage overflow pool
+                    </span>
+                  )
+                ) : (
+                  <>
+                    <span className="truncate text-ok inline-flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      Nominal headroom ({(85 - w.capacity_utilization_pct).toFixed(1)} pp below
+                      alert)
+                    </span>
+                  </>
+                )}
               </div>
             </article>
           );

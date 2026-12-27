@@ -98,7 +98,7 @@ export function CopilotView({
           id,
           prompt: trimmed,
           streamingAnswer: '',
-          streamingStatus: 'Routing query to ontology tools...',
+          streamingStatus: 'Routing query to supply chain tools...',
           streamingTrace: [],
           streamingSql: null,
           streamingCitations: [],

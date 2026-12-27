@@ -502,11 +502,11 @@ test.describe('Control Tower E2E Workflows', () => {
     await expect(page.getByText(/Approved by/i)).toBeVisible();
   });
 
-  test('opens AIP Assist drawer via shipment escalation and streams SSE tool audit', async ({
+  test('opens Copilot drawer via shipment escalation and streams SSE tool audit', async ({
     page,
   }) => {
     await page.getByRole('button', { name: /Ask Copilot about SHP-00055/i }).click();
-    const drawer = page.getByRole('dialog', { name: 'AIP Assist drawer' });
+    const drawer = page.getByRole('dialog', { name: 'Copilot drawer' });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText(/Pre-filled from Control Tower/i)).toBeVisible();
 

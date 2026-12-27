@@ -39,6 +39,7 @@ interface CorridorMapProps {
   liveSignals?: LiveWorldSignal[];
   liveWorldActive?: boolean;
   onInspectEventInTab?: (signalId: string) => void;
+  onOpenEventsTab?: () => void;
   mapHeightPx?: number;
   mapTransform?: MapTransform;
   onMapTransformChange?: (
@@ -114,6 +115,7 @@ export function CorridorMap({
   liveSignals = [],
   liveWorldActive = false,
   onInspectEventInTab,
+  onOpenEventsTab,
   mapHeightPx = 268,
   mapTransform,
   onMapTransformChange,
@@ -343,13 +345,18 @@ export function CorridorMap({
             {arcs.length} LANES
           </span>
           {projectedSignals.length > 0 && (
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-risk/12 border border-risk/35 text-risk tabular-nums">
+            <button
+              type="button"
+              onClick={() => onOpenEventsTab?.()}
+              title="Open Global Events tab"
+              className="ui-btn font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-hazard/12 border border-hazard/40 text-hazard hover:bg-hazard/20 tabular-nums cursor-pointer"
+            >
               {projectedSignals.length} LIVE HAZARDS
-            </span>
+            </button>
           )}
         </div>
 
-        <div className="flex items-center gap-3.5 text-[11px] text-muted">
+        <div className="flex items-center gap-3 text-[11px] text-muted">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-risk" />
             Critical
@@ -362,6 +369,12 @@ export function CorridorMap({
             <span className="w-1.5 h-1.5 rounded-full bg-ok" />
             Nominal
           </span>
+          {projectedSignals.length > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full border border-dashed border-hazard bg-hazard/30" />
+              Hazards
+            </span>
+          )}
           {isFullscreen && (
             <button
               type="button"
@@ -468,7 +481,7 @@ export function CorridorMap({
               <g data-live-signals-layer="true">
                 {projectedSignals.map(({ signal, pt }) => {
                   const isSevere = signal.severity >= 0.75;
-                  const strokeCol = isSevere ? 'var(--status-risk)' : 'var(--status-warn)';
+                  const strokeCol = isSevere ? 'var(--status-hazard)' : '#c084fc';
                   const ringRadius =
                     Math.max(11, Math.min(34, signal.blast_radius_km / 24)) * invScale;
                   const isSignalSelected = selectedSignalId === signal.signal_id;

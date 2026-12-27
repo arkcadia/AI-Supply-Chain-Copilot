@@ -243,7 +243,7 @@ _COUNTRY_MACRO: dict[str, str] = {
     "Netherlands": "EU",
     "Poland": "EU",
     "Mexico": "AMERICAS",
-    "Brazil": "AMERICAS",
+    "Brazil": "SOUTH_AMERICA",
 }
 
 _CORRIDOR_KM: dict[tuple[str, str], float] = {
@@ -271,6 +271,12 @@ _CORRIDOR_KM: dict[tuple[str, str], float] = {
     ("AMERICAS", "US-East"): 2900.0,
     ("AMERICAS", "APAC-South"): 15200.0,
     ("AMERICAS", "APAC-East"): 12600.0,
+    ("SOUTH_AMERICA", "EU-West"): 9800.0,
+    ("SOUTH_AMERICA", "EU-North"): 10300.0,
+    ("SOUTH_AMERICA", "US-West"): 10200.0,
+    ("SOUTH_AMERICA", "US-East"): 8400.0,
+    ("SOUTH_AMERICA", "APAC-South"): 15900.0,
+    ("SOUTH_AMERICA", "APAC-East"): 18400.0,
 }
 
 _MODE_BASE_TRANSIT_DAYS: dict[str, float] = {
