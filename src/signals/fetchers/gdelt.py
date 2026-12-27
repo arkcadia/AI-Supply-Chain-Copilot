@@ -66,9 +66,31 @@ def _compute_timeline_zscore(timeline_payload: dict[str, Any]) -> float:
     mean = sum(baseline) / len(baseline)
     variance = sum((v - mean) ** 2 for v in baseline) / len(baseline)
     std = math.sqrt(variance)
-    if std <= 1e-9:
-        return 3.0 if latest > mean * 2.0 and latest > 0.0 else 0.0
-    return (latest - mean) / std
+    # Use a floor on std to avoid exploding z-scores on quiet baselines
+    effective_std = max(std, mean * 0.25, 0.05)
+    raw_z = (latest - mean) / effective_std
+    return max(0.0, min(12.0, raw_z))
+
+
+def _compute_baseline_ratio(timeline_payload: dict[str, Any]) -> float:
+    """Compute ratio of latest volume bucket to trailing 7-day baseline mean."""
+    series = timeline_payload.get("timeline")
+    if not isinstance(series, list) or not series:
+        return 1.0
+    data_points = series[0].get("data") if isinstance(series[0], dict) else None
+    if not isinstance(data_points, list) or len(data_points) < 4:
+        return 1.0
+    values = [
+        float(pt["value"])
+        for pt in data_points
+        if isinstance(pt, dict) and isinstance(pt.get("value"), (int, float))
+    ]
+    if len(values) < 4:
+        return 1.0
+    mean = sum(values[:-1]) / len(values[:-1])
+    if mean <= 1e-6:
+        return 1.0
+    return round(min(25.0, max(0.0, values[-1] / mean)), 1)
 
 
 def parse_gdelt_hub_response(
@@ -103,6 +125,7 @@ def parse_gdelt_hub_response(
     article_title = str(lead.get("title") or f"Port disruption reported near {hub.name}").strip()
     severity = round(min(1.0, max(0.45, 0.45 + 0.12 * (zscore - SPIKE_ZSCORE_THRESHOLD))), 3)
 
+    ratio = _compute_baseline_ratio(timeline_payload)
     return LiveWorldSignal(
         signal_id=make_signal_id("gdelt", f"{hub.warehouse_id}-strike"),
         source="gdelt",
@@ -114,11 +137,12 @@ def parse_gdelt_hub_response(
         blast_radius_km=200.0,
         affected_chokepoint_id=None,
         observed_at=current,
-        expires_at=current + timedelta(hours=24),
+        expires_at=current + timedelta(hours=48),
         source_url=article_url,
         raw_metrics={
             "warehouse_id": hub.warehouse_id,
             "timeline_zscore": round(zscore, 2),
+            "baseline_ratio": f"{ratio:.1f}x 7d avg",
             "trusted_article_count": len(trusted),
             "lead_domain": _extract_domain(article_url),
         },
