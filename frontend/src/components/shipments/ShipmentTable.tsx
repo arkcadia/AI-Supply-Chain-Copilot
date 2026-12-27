@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-table';
 import { ArrowUpDown, Search } from 'lucide-react';
 import type { ShipmentSummary } from '../../api/types';
+import { riskFromCongestion } from '../../lib/geo';
 
 interface ShipmentTableProps {
   shipments: ShipmentSummary[];
@@ -25,7 +26,7 @@ export function ShipmentTable({
 }: ShipmentTableProps) {
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([
-    { id: 'port_congestion_index', desc: true },
+    { id: 'delay_probability', desc: true },
   ]);
 
   const filtered = useMemo(() => {
@@ -44,7 +45,7 @@ export function ShipmentTable({
     () => [
       {
         accessorKey: 'shipment_id',
-        header: 'Object ID',
+        header: 'Shipment ID',
         cell: (info) => (
           <span className="font-mono font-semibold text-brand-text">
             {String(info.getValue())}
@@ -55,7 +56,7 @@ export function ShipmentTable({
         accessorKey: 'supplier_name',
         header: 'Supplier',
         cell: ({ row }) => (
-          <div className="flex items-center gap-1.5 max-w-[195px]">
+          <div className="flex items-center gap-1.5 max-w-[180px]">
             <span className="truncate text-ink" title={row.original.supplier_name}>
               {row.original.supplier_name}
             </span>
@@ -76,7 +77,7 @@ export function ShipmentTable({
         header: 'Destination Hub',
         cell: (info) => (
           <span
-            className="block truncate max-w-[165px] text-muted"
+            className="block truncate max-w-[155px] text-muted"
             title={String(info.getValue())}
           >
             {String(info.getValue())}
@@ -84,23 +85,53 @@ export function ShipmentTable({
         ),
       },
       {
+        id: 'delay_probability',
+        header: 'Delay Prob',
+        accessorFn: (row) =>
+          typeof row.delay_probability === 'number'
+            ? row.delay_probability
+            : row.port_congestion_index,
+        cell: ({ row }) => {
+          const hasProb = typeof row.original.delay_probability === 'number';
+          const prob = hasProb ? row.original.delay_probability! : null;
+          const tier = riskFromCongestion(row.original);
+          const colorCls =
+            tier === 'high'
+              ? 'text-risk font-semibold'
+              : tier === 'medium'
+                ? 'text-warn font-medium'
+                : 'text-ok';
+          return (
+            <span className={`font-mono tabular-nums ${colorCls}`}>
+              {prob !== null ? `${(prob * 100).toFixed(1)}%` : '—'}
+            </span>
+          );
+        },
+      },
+      {
         accessorKey: 'port_congestion_index',
         header: 'Port Index',
-        cell: (info) => {
-          const val = Number(info.getValue());
+        cell: ({ row }) => {
+          const val = Number(row.original.port_congestion_index);
+          const delta = Number(row.original.port_congestion_delta ?? 0);
           const pct = Math.min(100, Math.max(4, Math.round(val * 100)));
           const barCls =
             val >= 0.72 ? 'bg-risk' : val >= 0.45 ? 'bg-warn' : 'bg-ok';
           const textCls =
             val >= 0.72 ? 'text-risk font-semibold' : val >= 0.45 ? 'text-warn' : 'text-muted';
           return (
-            <div className="flex items-center gap-2">
-              <div className="w-10 h-1.5 rounded-[1px] bg-well overflow-hidden border border-line-subtle shrink-0">
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-1.5 rounded-[1px] bg-well overflow-hidden border border-line-subtle shrink-0">
                 <div className={`h-full ${barCls}`} style={{ width: `${pct}%` }} />
               </div>
               <span className={`font-mono tabular-nums ${textCls}`}>
                 {val.toFixed(2)}
               </span>
+              {delta > 0.005 && (
+                <span className="font-mono text-[9px] font-semibold text-risk tabular-nums">
+                  +{delta.toFixed(2)}
+                </span>
+              )}
             </div>
           );
         },
@@ -108,32 +139,48 @@ export function ShipmentTable({
       {
         accessorKey: 'weather_risk_index',
         header: 'Weather',
-        cell: (info) => (
-          <span className="font-mono tabular-nums text-muted">
-            {Number(info.getValue()).toFixed(2)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const val = Number(row.original.weather_risk_index);
+          const delta = Number(row.original.weather_risk_delta ?? 0);
+          return (
+            <div className="flex items-center gap-1 font-mono tabular-nums">
+              <span className={delta > 0.005 ? 'text-warn font-medium' : 'text-muted'}>
+                {val.toFixed(2)}
+              </span>
+              {delta > 0.005 && (
+                <span className="text-[9px] font-semibold text-warn">
+                  +{delta.toFixed(2)}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
-        id: 'signal',
-        header: 'Status',
-        accessorFn: (row) => (row.is_delayed ? 1 : 0),
+        id: 'risk_tier',
+        header: 'Risk Tier',
+        accessorFn: (row) => {
+          const t = riskFromCongestion(row);
+          return t === 'high' ? 2 : t === 'medium' ? 1 : 0;
+        },
         cell: ({ row }) => {
-          const delayed = row.original.is_delayed;
+          const tier = riskFromCongestion(row.original);
+          const badgeCls =
+            tier === 'high'
+              ? 'bg-risk/12 text-risk border-risk/35'
+              : tier === 'medium'
+                ? 'bg-warn/12 text-warn border-warn/35'
+                : 'bg-ok/10 text-ok border-ok/30';
+          const dotCls =
+            tier === 'high' ? 'bg-risk' : tier === 'medium' ? 'bg-warn' : 'bg-ok';
+          const label =
+            tier === 'high' ? 'Critical' : tier === 'medium' ? 'Elevated' : 'Nominal';
           return (
             <span
-              className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium uppercase border ${
-                delayed
-                  ? 'bg-risk/12 text-risk border-risk/35'
-                  : 'bg-ok/10 text-ok border-ok/30'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-[2px] font-mono text-[10px] font-medium uppercase border ${badgeCls}`}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  delayed ? 'bg-risk' : 'bg-ok'
-                }`}
-              />
-              {delayed ? 'Delayed' : 'Nominal'}
+              <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+              {label}
             </span>
           );
         },
@@ -159,7 +206,7 @@ export function ShipmentTable({
             Shipment Exception Queue
           </h2>
           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-well border border-line text-muted tabular-nums">
-            {filtered.length}
+            {filtered.length} ACTIVE
           </span>
         </div>
 
@@ -169,7 +216,7 @@ export function ShipmentTable({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter object ID, supplier, hub..."
+            placeholder="Filter shipment ID, supplier, hub..."
             aria-label="Filter shipments"
             className="text-xs pl-8 pr-2.5 h-7 rounded-[3px] bg-well border border-line text-ink placeholder:text-muted focus:outline-none focus:border-brand w-full"
           />
@@ -179,11 +226,11 @@ export function ShipmentTable({
       <div className="overflow-auto flex-1 min-h-[240px]">
         {isLoading ? (
           <div className="p-8 text-xs font-mono text-muted text-center">
-            Loading shipment objects...
+            Loading active shipments...
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-xs text-muted text-center">
-            No shipment objects match this filter.
+            No shipments match this filter.
           </div>
         ) : (
           <table className="w-full text-xs text-left border-collapse">

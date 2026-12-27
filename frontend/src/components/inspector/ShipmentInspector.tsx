@@ -24,7 +24,8 @@ import {
   useDelayPrediction,
   useScenarioSimulation,
 } from '../../api/queries';
-import { formatApprovalLevel } from '../../lib/geo';
+import { formatKg, formatKm, formatSignedUsd, formatUsd } from '../../lib/format';
+import { formatApprovalLevel, getFeasibleModes } from '../../lib/geo';
 
 interface ShipmentInspectorProps {
   shipment: ShipmentSummary | null;
@@ -51,8 +52,8 @@ const FEATURE_LABELS: Record<string, string> = {
   supplier_avg_lead_time_days: 'Supplier lead time',
   carrier_on_time_rate: 'Carrier on-time rate',
   carrier_base_cost_per_kg: 'Carrier base rate',
-  sea_x_port_congestion: 'Sea × port congestion',
-  combined_partner_risk: 'Partner risk',
+  sea_x_port_congestion: 'Sea lane congestion',
+  combined_partner_risk: 'Partner reliability gap',
   cost_per_kg: 'Cost per kg',
   shipping_cost_usd: 'Freight cost',
   distance_km: 'Route distance',
@@ -70,6 +71,19 @@ const FEATURE_LABELS: Record<string, string> = {
 function formatFeatureLabel(raw: string): string {
   return FEATURE_LABELS[raw] ?? raw.replace(/_/g, ' ');
 }
+
+function formatFeatureValue(raw: string, value: number): string {
+  if (raw === 'warehouse_capacity_utilization_pct') return `${value.toFixed(0)}%`;
+  if (raw === 'shipping_cost_usd') return formatUsd(value);
+  if (raw === 'distance_km') return formatKm(value);
+  if (raw === 'weight_kg') return formatKg(value);
+  if (raw.startsWith('mode_') || raw.startsWith('tier_')) return value >= 0.5 ? 'yes' : 'no';
+  if (raw === 'supplier_avg_lead_time_days') return `${value.toFixed(1)}d`;
+  if (raw === 'order_month') return `M${Math.round(value)}`;
+  return value.toFixed(2);
+}
+
+const DEFAULT_SLA_PENALTY_USD = 4500;
 
 export function buildShipmentCopilotPrompt(shipment: ShipmentSummary): string {
   return (
@@ -156,14 +170,35 @@ export function ShipmentInspector({
   const shapItems = useMemo(() => {
     const factors = pred?.top_shap_factors ?? [];
     const maxAbs = Math.max(...factors.map((f) => Math.abs(f.shap_value)), 0.35);
-    return factors.map((f) => ({
-      raw: f.feature,
-      label: formatFeatureLabel(f.feature),
-      value: f.feature_value,
-      shap: f.shap_value,
-      barPct: Math.min(48, Math.max(4, Math.round((Math.abs(f.shap_value) / maxAbs) * 48))),
-    }));
+    const hasPos = factors.some((f) => f.shap_value > 0);
+    const hasNeg = factors.some((f) => f.shap_value < 0);
+    const bipolar = hasPos && hasNeg;
+    return {
+      bipolar,
+      items: factors.map((f) => ({
+        raw: f.feature,
+        label: formatFeatureLabel(f.feature),
+        formattedVal: formatFeatureValue(f.feature, f.feature_value),
+        value: f.feature_value,
+        shap: f.shap_value,
+        barPct: bipolar
+          ? Math.min(48, Math.max(4, Math.round((Math.abs(f.shap_value) / maxAbs) * 48)))
+          : Math.min(96, Math.max(6, Math.round((Math.abs(f.shap_value) / maxAbs) * 96))),
+      })),
+    };
   }, [pred]);
+
+  const feasibleModes = useMemo(
+    () =>
+      shipment
+        ? getFeasibleModes(
+            shipment.supplier_country,
+            shipment.warehouse_region,
+            shipment.carrier_mode
+          )
+        : MODES,
+    [shipment]
+  );
 
   const matchedProposal = useMemo(() => {
     if (!shipment || !sim) return null;
@@ -285,11 +320,11 @@ export function ShipmentInspector({
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-muted">
               <span>{shipment.carrier_mode.toUpperCase()}</span>
               <span className="text-line">|</span>
-              <span>{shipment.weight_kg.toLocaleString()} kg</span>
+              <span>{formatKg(shipment.weight_kg)}</span>
               <span className="text-line">|</span>
-              <span>${shipment.shipping_cost_usd.toLocaleString()}</span>
+              <span>{formatUsd(shipment.shipping_cost_usd)}</span>
               <span className="text-line">|</span>
-              <span>{shipment.distance_km.toLocaleString()} km</span>
+              <span>{formatKm(shipment.distance_km)}</span>
             </div>
           </div>
 
@@ -505,10 +540,15 @@ export function ShipmentInspector({
       {/* Model Attribution (TreeSHAP) */}
       <div className="p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Model Attribution · TreeSHAP
-          </h3>
-          <div className="flex items-center gap-3 text-[10px] font-mono text-muted">
+          <div className="min-w-0">
+            <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+              Model Attribution · TreeSHAP
+            </h3>
+            <div className="text-[9px] font-mono text-muted/80 tabular-nums">
+              log-odds impact{pred ? ` · base ${pred.base_value >= 0 ? '+' : ''}${pred.base_value.toFixed(2)}` : ''}
+            </div>
+          </div>
+          <div className="flex items-center gap-3 text-[10px] font-mono text-muted shrink-0">
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-[1px] bg-ok" />
               LOWER
@@ -533,27 +573,34 @@ export function ShipmentInspector({
           </div>
         ) : (
           <div className="space-y-2">
-            {shapItems.map((item) => {
+            {shapItems.items.map((item) => {
               const increases = item.shap >= 0;
               return (
                 <div
                   key={item.raw}
                   className="grid grid-cols-12 items-center gap-2 text-xs"
-                  title={`${item.raw} = ${item.value} (${item.shap >= 0 ? '+' : ''}${item.shap.toFixed(3)})`}
+                  title={`${item.label} = ${item.formattedVal} (${item.shap >= 0 ? '+' : ''}${item.shap.toFixed(3)} log-odds)`}
                 >
-                  <div className="col-span-5 text-ink truncate text-[11px]">
-                    {item.label}
+                  <div className="col-span-6 text-ink truncate text-[11px]">
+                    <span>{item.label}</span>{' '}
+                    <span className="font-mono text-[10px] text-muted">
+                      ({item.formattedVal})
+                    </span>
                   </div>
-                  <div className="col-span-5 relative h-3 rounded-[2px] bg-well border border-line-subtle overflow-hidden">
-                    <div className="absolute top-0 bottom-0 left-1/2 w-px bg-line" />
+                  <div className="col-span-4 relative h-3 rounded-[2px] bg-well border border-line-subtle overflow-hidden">
+                    {shapItems.bipolar && (
+                      <div className="absolute top-0 bottom-0 left-1/2 w-px bg-line" />
+                    )}
                     <div
                       className={`absolute top-[2px] bottom-[2px] rounded-[1px] ${
                         increases ? 'bg-risk' : 'bg-ok'
                       }`}
                       style={{
-                        ...(increases
-                          ? { left: '50%', width: `${item.barPct}%` }
-                          : { right: '50%', width: `${item.barPct}%` }),
+                        ...(shapItems.bipolar
+                          ? increases
+                            ? { left: '50%', width: `${item.barPct}%` }
+                            : { right: '50%', width: `${item.barPct}%` }
+                          : { left: '2%', width: `${item.barPct}%` }),
                         transition: 'width 180ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }}
                     />
@@ -631,20 +678,29 @@ export function ShipmentInspector({
           {MODES.map((mode) => {
             const active = !targetCarrierId && targetMode === mode;
             const isBaseline = shipment.carrier_mode === mode;
+            const isFeasible = feasibleModes.includes(mode);
             return (
               <button
                 key={mode}
                 type="button"
+                disabled={!isFeasible}
+                title={
+                  isFeasible
+                    ? `Simulate ${mode} freight`
+                    : `${mode} unavailable across transoceanic lane`
+                }
                 onClick={() => {
                   setTargetCarrierId('');
                   setTargetMode(mode);
                   setCreatedProposal(null);
                   setProposalError(null);
                 }}
-                className={`ui-btn h-7 rounded-[2px] text-[11px] font-mono font-medium border cursor-pointer ${
-                  active
-                    ? 'bg-brand text-brand-ink border-brand'
-                    : 'bg-well text-ink border-line hover:bg-elevated'
+                className={`ui-btn h-7 rounded-[2px] text-[11px] font-mono font-medium border ${
+                  !isFeasible
+                    ? 'bg-well/40 text-muted/45 border-line-subtle cursor-not-allowed line-through'
+                    : active
+                      ? 'bg-brand-soft text-brand-text border-brand/60 font-semibold cursor-pointer'
+                      : 'bg-well text-ink border-line hover:bg-elevated cursor-pointer'
                 }`}
               >
                 {mode}
@@ -666,12 +722,14 @@ export function ShipmentInspector({
             className="w-full text-xs px-2.5 h-8 rounded-[3px] bg-well border border-line text-ink focus:outline-none focus:border-brand"
           >
             <option value="">Optimal carrier for {targetMode}</option>
-            {carriers.map((c) => (
-              <option key={c.carrier_id} value={c.carrier_id}>
-                {c.name} ({c.mode} · {(c.on_time_rate * 100).toFixed(0)}% OT · $
-                {c.base_cost_per_kg.toFixed(2)}/kg)
-              </option>
-            ))}
+            {carriers
+              .filter((c) => feasibleModes.includes(c.mode))
+              .map((c) => (
+                <option key={c.carrier_id} value={c.carrier_id}>
+                  {c.name} ({c.mode} · {(c.on_time_rate * 100).toFixed(0)}% OT · $
+                  {c.base_cost_per_kg.toFixed(2)}/kg)
+                </option>
+              ))}
           </select>
         )}
 
@@ -707,11 +765,10 @@ export function ShipmentInspector({
                   Cost Delta
                 </div>
                 <div className="mt-1 text-base font-mono font-semibold tabular-nums text-ink truncate">
-                  {sim.cost_delta_usd >= 0 ? '+$' : '-$'}
-                  {Math.abs(Math.round(sim.cost_delta_usd)).toLocaleString()}
+                  {formatSignedUsd(sim.cost_delta_usd)}
                 </div>
                 <div className="font-mono text-[11px] tabular-nums text-muted truncate">
-                  ${Math.round(sim.alternative.shipping_cost_usd).toLocaleString()} total
+                  {formatUsd(sim.alternative.shipping_cost_usd)} total
                 </div>
               </div>
 
@@ -756,6 +813,34 @@ export function ShipmentInspector({
                 <p className="text-[11px] text-muted leading-relaxed">
                   {sim.recommendation}
                 </p>
+
+                {/* Net Expected Value (Expected SLA Penalty Saved vs. Freight Cost Delta) */}
+                {(() => {
+                  const riskReduction = Math.max(0, -sim.delay_probability_delta);
+                  const expectedSlaSaved = riskReduction * DEFAULT_SLA_PENALTY_USD;
+                  const netEv = expectedSlaSaved - sim.cost_delta_usd;
+                  const isPositive = netEv >= 0;
+                  return (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] bg-well border border-line-subtle text-[11px]">
+                      <span className="text-muted">
+                        Est. Net Value{' '}
+                        <span className="font-mono text-[10px]">
+                          (${DEFAULT_SLA_PENALTY_USD.toLocaleString('en-US')} SLA)
+                        </span>
+                      </span>
+                      <span
+                        className={`font-mono font-semibold tabular-nums ${
+                          isPositive ? 'text-ok' : 'text-warn'
+                        }`}
+                      >
+                        {formatSignedUsd(netEv)}{' '}
+                        <span className="text-[9px] uppercase font-normal">
+                          {isPositive ? '· ROI+' : '· Cost > SLA'}
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 <div className="pt-1 space-y-1.5">
                   {proposalError && (

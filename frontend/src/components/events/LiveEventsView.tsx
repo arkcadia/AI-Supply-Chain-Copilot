@@ -27,11 +27,13 @@ import type {
   HazardType,
   LiveSignalsSnapshot,
   LiveWorldSignal,
+  ShipmentSummary,
   SignalSource,
   WarehouseSummary,
 } from '../../api/types';
 import { ResizeHandle } from '../layout/ResizeHandle';
-import { WAREHOUSE_COORDS } from '../../lib/geo';
+import { formatInt, formatKm, formatUsd } from '../../lib/format';
+import { WAREHOUSE_COORDS, resolveOriginCoords, resolveWarehouseId } from '../../lib/geo';
 import {
   DEFAULT_MAP_TRANSFORM,
   MAP_HEIGHT,
@@ -43,6 +45,7 @@ import {
 
 interface LiveEventsViewProps {
   snapshot?: LiveSignalsSnapshot;
+  shipments?: ShipmentSummary[];
   warehouses: WarehouseSummary[];
   isLoading: boolean;
   liveWorldActive: boolean;
@@ -76,6 +79,26 @@ const HAZARD_LABELS: Record<HazardType, string> = {
   marine_storm: 'Marine Storm',
   port_strike: 'Port Strike',
   chokepoint_drop: 'Chokepoint',
+};
+
+const METRIC_LABELS: Record<string, { label: string; unit?: string }> = {
+  wave_height_m: { label: 'Max Wave Height', unit: 'm' },
+  swell_height_m: { label: 'Swell Height', unit: 'm' },
+  wind_gust_kmh: { label: 'Peak Wind Gust', unit: 'km/h' },
+  alert_level: { label: 'GDACS Alert Level' },
+  event_type: { label: 'GDACS Event Code' },
+  alert_score: { label: 'Severity Score' },
+  country: { label: 'Affected Region' },
+  attribution: { label: 'Data Attribution' },
+  timeline_zscore: { label: 'News Volume Spike', unit: 'σ' },
+  baseline_ratio: { label: 'Volume vs. Baseline' },
+  trusted_article_count: { label: 'Verified Reports' },
+  lead_domain: { label: 'Primary News Source' },
+  warehouse_id: { label: 'Nearest Hub ID' },
+  chokepoint_name: { label: 'Chokepoint' },
+  transit_7d_avg: { label: '7-Day Transits', unit: '/day' },
+  transit_90d_avg: { label: '90-Day Baseline', unit: '/day' },
+  transit_drop_pct: { label: 'Transit Drop', unit: '%' },
 };
 
 const MIN_ZOOM = 1;
@@ -126,6 +149,7 @@ const EventsWorldBaseLayer = memo(function EventsWorldBaseLayer() {
 
 export function LiveEventsView({
   snapshot,
+  shipments = [],
   warehouses,
   isLoading,
   liveWorldActive,
@@ -261,6 +285,40 @@ export function LiveEventsView({
     [nearbyHubs]
   );
 
+  const exposedStats = useMemo(() => {
+    if (!selectedSignal || shipments.length === 0) {
+      return { count: 0, freightUsd: 0 };
+    }
+    let count = 0;
+    let freightUsd = 0;
+    for (const s of shipments) {
+      const whId = resolveWarehouseId(s);
+      const hubCoord = whId ? WAREHOUSE_COORDS[whId]?.coords : null;
+      const originCoord = resolveOriginCoords(s);
+      const hitsHub =
+        hubCoord !== null &&
+        haversineKm(selectedSignal.lat, selectedSignal.lon, hubCoord[1], hubCoord[0]) <=
+          selectedSignal.blast_radius_km;
+      const hitsOrigin =
+        originCoord !== null &&
+        haversineKm(selectedSignal.lat, selectedSignal.lon, originCoord[1], originCoord[0]) <=
+          selectedSignal.blast_radius_km;
+      const hitsChokepoint =
+        selectedSignal.hazard_type === 'chokepoint_drop' && s.carrier_mode === 'Sea';
+      if (hitsHub || hitsOrigin || hitsChokepoint) {
+        count += 1;
+        freightUsd += Number(s.shipping_cost_usd || 0);
+      }
+    }
+    return { count, freightUsd };
+  }, [selectedSignal, shipments]);
+
+  const isFallbackSnapshot = Boolean(
+    snapshot &&
+      snapshot.sources.length > 0 &&
+      snapshot.sources.every((s) => s.last_status === 'degraded')
+  );
+
   const clampPan = useCallback((scale: number, x: number, y: number): MapTransform => {
     if (scale <= 1) return DEFAULT_MAP_TRANSFORM;
     const maxX = ((scale - 1) * MAP_WIDTH) / 2 + 40;
@@ -331,14 +389,16 @@ export function LiveEventsView({
           <div className="flex items-center gap-1.5">
             <Radio className="w-3.5 h-3.5 text-brand-text shrink-0" />
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
-              Live World Hazard Feed
+              Global Hazard Feed
             </h2>
             <span
               className={`font-mono text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border ${freshnessClass(
                 snapshot?.overall_freshness
               )}`}
             >
-              {snapshot?.overall_freshness ?? 'LOADING'}
+              {isFallbackSnapshot
+                ? 'REPLAY SNAPSHOT'
+                : snapshot?.overall_freshness ?? 'LOADING'}
             </span>
           </div>
 
@@ -430,29 +490,6 @@ export function LiveEventsView({
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          disabled={isDisruptionBusy}
-          onClick={() => onToggleLiveWorld(!liveWorldActive)}
-          className={`ui-btn inline-flex items-center gap-1.5 px-2.5 h-7 rounded-[3px] border text-[11px] font-medium cursor-pointer disabled:opacity-50 shrink-0 ${
-            liveWorldActive
-              ? 'border-brand/60 bg-brand-soft text-brand-text'
-              : 'border-line bg-panel hover:bg-elevated text-ink'
-          }`}
-        >
-          {liveWorldActive ? (
-            <>
-              <RotateCcw className="w-3 h-3" />
-              <span>Disable Live World Overlay</span>
-            </>
-          ) : (
-            <>
-              <Globe className="w-3 h-3 text-brand-text" />
-              <span>Project onto Shipments</span>
-            </>
-          )}
-        </button>
       </div>
 
       {/* Main Two-Column Resizable Events Workspace */}
@@ -476,7 +513,7 @@ export function LiveEventsView({
             <div className="px-4 py-2 bg-sidebar border-b border-line-subtle flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
-                  Global Events Map (Corridors Cleared)
+                  Global Hazard Map
                 </h3>
                 <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[2px] bg-risk/12 border border-risk/35 text-risk tabular-nums">
                   {filteredSignals.length} EVENTS
@@ -819,7 +856,7 @@ export function LiveEventsView({
                             </span>
                           </td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums text-muted whitespace-nowrap">
-                            {Math.round(sig.blast_radius_km)} km
+                            {formatKm(sig.blast_radius_km)}
                           </td>
                           <td className="py-2 px-3 text-right whitespace-nowrap">
                             <a
@@ -902,17 +939,40 @@ export function LiveEventsView({
                   </div>
                 </div>
 
-                {/* Primary Clickable Official Source CTA + Copilot Escalation */}
+                {/* Primary Product Action + Secondary Official Source & Copilot */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isDisruptionBusy}
+                    onClick={() => onToggleLiveWorld(!liveWorldActive)}
+                    className={`ui-btn inline-flex items-center gap-1.5 px-3 h-8 rounded-[3px] text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                      liveWorldActive
+                        ? 'bg-panel border border-brand/50 text-brand-text hover:bg-elevated'
+                        : 'bg-brand hover:opacity-95 text-brand-ink'
+                    }`}
+                  >
+                    {liveWorldActive ? (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Clear Live Overlay</span>
+                      </>
+                    ) : (
+                      <>
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Project onto Shipments</span>
+                      </>
+                    )}
+                  </button>
+
                   <a
                     href={selectedSignal.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
                     data-event-inspector-source="true"
-                    className="ui-btn inline-flex items-center gap-1.5 px-3 h-8 rounded-[3px] bg-brand hover:opacity-95 text-brand-ink text-xs font-medium"
+                    className="ui-btn inline-flex items-center gap-1.5 px-2.5 h-8 rounded-[3px] border border-line bg-well hover:bg-elevated text-ink text-xs font-medium"
                   >
                     <span>Open Official Source</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-muted" />
                   </a>
 
                   {onAskCopilot && (
@@ -935,6 +995,40 @@ export function LiveEventsView({
                 </div>
               </div>
 
+              {/* Active Queue Exposure Summary */}
+              {shipments.length > 0 && (
+                <div className="p-4 space-y-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Estimated Active Queue Exposure
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-[3px] bg-well border border-line">
+                      <div className="text-[9px] font-mono uppercase text-muted">
+                        Exposed Shipments
+                      </div>
+                      <div
+                        className={`mt-0.5 text-base font-mono font-semibold tabular-nums ${
+                          exposedStats.count > 0 ? 'text-risk' : 'text-ok'
+                        }`}
+                      >
+                        {formatInt(exposedStats.count)}{' '}
+                        <span className="text-[10px] font-normal text-muted">
+                          of {formatInt(shipments.length)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-[3px] bg-well border border-line">
+                      <div className="text-[9px] font-mono uppercase text-muted">
+                        Freight Value at Risk
+                      </div>
+                      <div className="mt-0.5 text-base font-mono font-semibold tabular-nums text-ink">
+                        {formatUsd(exposedStats.freightUsd)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Geospatial & Timing Telemetry */}
               <div className="p-4 space-y-2.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
@@ -951,7 +1045,7 @@ export function LiveEventsView({
                   <div className="p-2.5 rounded-[3px] bg-well border border-line">
                     <div className="text-[9px] font-mono uppercase text-muted">Blast Radius</div>
                     <div className="mt-0.5 font-mono text-ink tabular-nums">
-                      {Math.round(selectedSignal.blast_radius_km).toLocaleString()} km
+                      {formatKm(selectedSignal.blast_radius_km)}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-[3px] bg-well border border-line">
@@ -969,31 +1063,39 @@ export function LiveEventsView({
                 </div>
               </div>
 
-              {/* Raw Upstream Metrics */}
-              {Object.keys(selectedSignal.raw_metrics ?? {}).length > 0 && (
+              {/* Humanized Upstream Signal Metrics */}
+              {Object.keys(selectedSignal.raw_metrics ?? {}).filter((k) => k !== 'snapshot_mode')
+                .length > 0 && (
                 <div className="p-4 space-y-2.5">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                     Upstream Signal Metrics
                   </div>
                   <div className="divide-y divide-line-subtle border border-line rounded-[3px] bg-well text-xs">
-                    {Object.entries(selectedSignal.raw_metrics).map(([key, val]) => (
-                      <div
-                        key={key}
-                        className="px-3 py-1.5 flex items-center justify-between gap-2"
-                      >
-                        <span className="font-mono text-[11px] text-muted">
-                          {key.replace(/_/g, ' ')}
-                        </span>
-                        <span className="font-mono text-[11px] text-ink font-medium tabular-nums truncate">
-                          {String(val)}
-                        </span>
-                      </div>
-                    ))}
+                    {Object.entries(selectedSignal.raw_metrics)
+                      .filter(([key]) => key !== 'snapshot_mode')
+                      .map(([key, val]) => {
+                        const meta = METRIC_LABELS[key];
+                        const label = meta?.label ?? key.replace(/_/g, ' ');
+                        const formattedVal = meta?.unit
+                          ? `${String(val)} ${meta.unit}`
+                          : String(val);
+                        return (
+                          <div
+                            key={key}
+                            className="px-3 py-1.5 flex items-center justify-between gap-2"
+                          >
+                            <span className="text-[11px] text-muted">{label}</span>
+                            <span className="font-mono text-[11px] text-ink font-medium tabular-nums truncate">
+                              {formattedVal}
+                            </span>
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
               )}
 
-              {/* Hub Proximity & Blast-Radius Impact */}
+              {/* Hub Proximity & Blast-Radius Impact (Impacted Hubs + Compact Outside Summary) */}
               <div className="p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
@@ -1003,37 +1105,44 @@ export function LiveEventsView({
                     {impactedHubIds.size} in blast radius
                   </span>
                 </div>
-                <div className="space-y-1.5">
-                  {nearbyHubs.slice(0, 4).map(({ hub, distanceKm, inside, decayWeight }) => (
-                    <div
-                      key={hub.id}
-                      className={`px-2.5 py-2 rounded-[3px] border text-xs flex items-center justify-between gap-2 ${
-                        inside
-                          ? 'bg-risk/10 border-risk/35'
-                          : 'bg-well border-line-subtle'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-ink truncate">
-                          {hub.label}{' '}
-                          <span className="font-mono text-[10px] text-muted">({hub.id})</span>
+                {(() => {
+                  const impacted = nearbyHubs.filter((h) => h.inside);
+                  const outside = nearbyHubs.filter((h) => !h.inside);
+                  return (
+                    <div className="space-y-1.5">
+                      {impacted.map(({ hub, distanceKm, decayWeight }) => (
+                        <div
+                          key={hub.id}
+                          className="px-2.5 py-2 rounded-[3px] border text-xs flex items-center justify-between gap-2 bg-risk/10 border-risk/35"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-ink truncate">
+                              {hub.label}{' '}
+                              <span className="font-mono text-[10px] text-muted">({hub.id})</span>
+                            </div>
+                            <div className="font-mono text-[10px] text-muted tabular-nums">
+                              {formatKm(distanceKm)} from epicenter
+                            </div>
+                          </div>
+                          <span className="font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border shrink-0 bg-risk/15 text-risk border-risk/40">
+                            IMPACT {(decayWeight * 100).toFixed(0)}%
+                          </span>
                         </div>
-                        <div className="font-mono text-[10px] text-muted tabular-nums">
-                          {Math.round(distanceKm).toLocaleString()} km from epicenter
+                      ))}
+                      {outside.length > 0 && (
+                        <div className="px-2.5 py-2 rounded-[3px] border border-line-subtle bg-well text-[11px] text-muted">
+                          {outside.length} {outside.length === 1 ? 'hub' : 'hubs'} outside{' '}
+                          {formatKm(selectedSignal.blast_radius_km)} radius (nearest:{' '}
+                          <span className="text-ink font-medium">{outside[0].hub.label}</span>,{' '}
+                          <span className="font-mono tabular-nums">
+                            {formatKm(outside[0].distanceKm)}
+                          </span>
+                          )
                         </div>
-                      </div>
-                      <span
-                        className={`font-mono text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-[2px] border shrink-0 ${
-                          inside
-                            ? 'bg-risk/15 text-risk border-risk/40'
-                            : 'bg-panel text-muted border-line'
-                        }`}
-                      >
-                        {inside ? `IMPACT ${(decayWeight * 100).toFixed(0)}%` : 'OUTSIDE'}
-                      </span>
+                      )}
                     </div>
-                  ))}
-                </div>
+                  );
+                })()}
               </div>
             </div>
           )}

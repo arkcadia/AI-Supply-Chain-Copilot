@@ -233,12 +233,14 @@ export function DisruptionControl({
 
 interface ModelHealthControlProps {
   isHealthy: boolean;
+  isConnecting?: boolean;
   modelInfo?: ModelInfoResponse;
   modelHealth?: ModelHealthResponse;
 }
 
 export function ModelHealthControl({
   isHealthy,
+  isConnecting = false,
   modelInfo,
   modelHealth,
 }: ModelHealthControlProps) {
@@ -281,8 +283,12 @@ export function ModelHealthControl({
         className="ui-btn hidden lg:flex items-center gap-1.5 px-2 h-7 rounded-[3px] bg-well border border-line hover:border-brand text-[11px] font-mono text-muted cursor-pointer"
       >
         <Database className="w-3 h-3 text-muted" />
-        <span className={isHealthy ? 'text-ok' : 'text-risk'}>
-          {isHealthy ? 'LIVE' : 'OFFLINE'}
+        <span
+          className={
+            isHealthy ? 'text-ok' : isConnecting ? 'text-warn' : 'text-risk'
+          }
+        >
+          {isHealthy ? 'API ONLINE' : isConnecting ? 'CONNECTING' : 'API OFFLINE'}
         </span>
         {auc !== null && (
           <>
